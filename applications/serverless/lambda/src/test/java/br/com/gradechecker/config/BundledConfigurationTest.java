@@ -35,6 +35,6 @@ public class BundledConfigurationTest {
 
         assertTrue(milestones.getAll().stream().allMatch(Milestones.Milestone::isConfigured));
         assertEquals(LocalDate.parse("2026-08-13"), milestones.get(1).orElseThrow().getStartDate());
-        assertEquals(LocalDate.parse("2026-11-19"), milestones.get(3).orElseThrow().getEndDate());
+        assertEquals(LocalDate.parse("2026-11-26"), milestones.get(3).orElseThrow().getEndDate());
     }
 }

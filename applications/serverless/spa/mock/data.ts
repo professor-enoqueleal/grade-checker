@@ -34,7 +34,7 @@ export const STUDENT_LOGIN = 'student-demo';
 export const MILESTONES = [
   { key: 'm1', label: 'Milestone 1', start: '2026-08-13', end: '2026-09-17', startText: 'Aug 13, 2026', endText: 'Sep 17, 2026', pt: ['13/08/2026', '17/09/2026'] },
   { key: 'm2', label: 'Milestone 2', start: '2026-09-18', end: '2026-10-29', startText: 'Sep 18, 2026', endText: 'Oct 29, 2026', pt: ['18/09/2026', '29/10/2026'] },
-  { key: 'm3', label: 'Milestone 3', start: '2026-10-30', end: '2026-11-19', startText: 'Oct 30, 2026', endText: 'Nov 19, 2026', pt: ['30/10/2026', '19/11/2026'] },
+  { key: 'm3', label: 'Milestone 3', start: '2026-10-30', end: '2026-11-26', startText: 'Oct 30, 2026', endText: 'Nov 26, 2026', pt: ['30/10/2026', '26/11/2026'] },
 ];
 
 const today = () => new Date().toISOString().slice(0, 10);

@@ -348,7 +348,10 @@ Resources:
   # CloudWatch dashboard (capability serverless-monitoring): metrics published by AWS, per hour, and Logs Insights
   # queries over the logs of the function. Titles in Portuguese, like the docs. The log panels depend on these
   # messages: REPORT lines, "signed in with GitHub", "signed in with a personal access token", "GitHub callback
-  # rejected", [WARN]/[ERROR] (log4j) and WARNING:/SEVERE: (java.util.logging of the HTTP client)
+  # rejected", [WARN]/[ERROR] (log4j) and WARNING:/SEVERE: (java.util.logging of the HTTP client).
+  # Inside Fn::ToJsonString, a !Sub that refers to a resource is inserted later WITHOUT JSON escaping, so strings with
+  # quotes, backslashes or line breaks (queries, markdown) may refer only to pseudo parameters (resolved and escaped
+  # by the transform): the log group is written as /aws/lambda/${AWS::StackName}-api, the name of ApiFunctionLogGroup
   MonitoringDashboard:
     Type: AWS::CloudWatch::Dashboard
     Properties:
@@ -543,7 +546,7 @@ Resources:
                 region: !Ref AWS::Region
                 view: table
                 query: !Sub >-
-                  SOURCE '${ApiFunctionLogGroup}'
+                  SOURCE '/aws/lambda/${AWS::StackName}-api'
                   | filter @type = "REPORT"
                   | stats count() as execucoes, pct(@duration, 50) as p50_ms, pct(@duration, 95) as p95_ms,
                   max(@duration) as max_ms, max(@maxMemoryUsed / 1000 / 1000) as memoria_mb,
@@ -558,7 +561,7 @@ Resources:
                 region: !Ref AWS::Region
                 view: table
                 query: !Sub >-
-                  SOURCE '${ApiFunctionLogGroup}'
+                  SOURCE '/aws/lambda/${AWS::StackName}-api'
                   | filter @type = "REPORT"
                   | stats sum(if(@duration < 100, 1, 0)) as `< 100 ms`,
                   sum(if(@duration >= 100 and @duration < 500, 1, 0)) as `100–500 ms`,
@@ -575,7 +578,7 @@ Resources:
                 region: !Ref AWS::Region
                 view: table
                 query: !Sub >-
-                  SOURCE '${ApiFunctionLogGroup}'
+                  SOURCE '/aws/lambda/${AWS::StackName}-api'
                   | filter @type = "REPORT" and @message like /Restore Duration|Init Duration/
                   | parse @message /Restore Duration: (?<restore>[\d.]+) ms/
                   | stats count() as partidas, avg(restore) as restore_medio_ms, max(restore) as restore_max_ms,
@@ -593,7 +596,7 @@ Resources:
                 view: timeSeries
                 stacked: false
                 query: !Sub >-
-                  SOURCE '${ApiFunctionLogGroup}'
+                  SOURCE '/aws/lambda/${AWS::StackName}-api'
                   | filter @message like /signed in with|GitHub callback rejected/
                   | stats sum(if(@message like /signed in with GitHub/, 1, 0)) as github,
                   sum(if(@message like /signed in with a personal access token/, 1, 0)) as token,
@@ -609,7 +612,7 @@ Resources:
                 region: !Ref AWS::Region
                 view: table
                 query: !Sub >-
-                  SOURCE '${ApiFunctionLogGroup}'
+                  SOURCE '/aws/lambda/${AWS::StackName}-api'
                   | filter @message like /^\[(WARN|ERROR)\]|^(WARNING|SEVERE):/
                   | parse @message /(?<kind>Invalid cookie header|GitHub callback rejected|GitHub sign-in failed|GitHub error on \S+|Unexpected error on \S+|refused for|Cache read failed|Cache write failed|Class grades failed|Could not read)/
                   | fields coalesce(kind, "outro") as tipo

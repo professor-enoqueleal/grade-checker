@@ -343,6 +343,279 @@ Resources:
             CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad        # Managed-CachingDisabled
             OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
 
+  # ------------------------------------------------------------------------------------------------ monitoring
+
+  # CloudWatch dashboard (capability serverless-monitoring): metrics published by AWS, per hour, and Logs Insights
+  # queries over the logs of the function. Titles in Portuguese, like the docs. The log panels depend on these
+  # messages: REPORT lines, "signed in with GitHub", "signed in with a personal access token", "GitHub callback
+  # rejected", [WARN]/[ERROR] (log4j) and WARNING:/SEVERE: (java.util.logging of the HTTP client)
+  MonitoringDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Ref AWS::StackName
+      DashboardBody:
+        Fn::ToJsonString:
+          start: '-PT24H'
+          periodOverride: auto
+          widgets:
+            - type: text
+              x: 0
+              y: 0
+              width: 24
+              height: 2
+              properties:
+                markdown: !Sub |
+                  ## Grade Checker serverless (${AWS::StackName})
+                  Métricas da AWS por hora (Lambda, API Gateway, CloudFront e DynamoDB) e, no fim, consultas do Logs Insights nos logs da função. Período padrão: últimas 24 horas.
+
+            # ---- summary of the chosen period
+            - type: metric
+              x: 0
+              y: 2
+              width: 24
+              height: 4
+              properties:
+                title: Resumo do período
+                view: singleValue
+                region: !Ref AWS::Region
+                setPeriodToTimeRange: true
+                stat: Sum
+                metrics:
+                  - [AWS/Lambda, Invocations, FunctionName, !Sub '${AWS::StackName}-api', {label: Invocações da Lambda}]
+                  - [., Errors, ., ., {label: Erros da Lambda}]
+                  - [., Throttles, ., ., {label: Throttles da Lambda}]
+                  - [., ConcurrentExecutions, ., ., {label: Concorrência máxima, stat: Maximum}]
+                  - [AWS/ApiGateway, 4xx, ApiId, !Ref HttpApi, {label: Respostas 4xx da API}]
+                  - [., 5xx, ., ., {label: Respostas 5xx da API}]
+                  - [AWS/CloudFront, Requests, DistributionId, !Ref Distribution, Region, Global, {label: Requisições do CloudFront, region: us-east-1}]
+
+            # ---- Lambda and API
+            - type: metric
+              x: 0
+              y: 6
+              width: 8
+              height: 6
+              properties:
+                title: Invocações da Lambda por hora
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                stat: Sum
+                metrics:
+                  - [AWS/Lambda, Invocations, FunctionName, !Sub '${AWS::StackName}-api', {label: Invocações}]
+                yAxis: {left: {min: 0, showUnits: false}}
+            - type: metric
+              x: 8
+              y: 6
+              width: 8
+              height: 6
+              properties:
+                title: Duração da Lambda (ms)
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                metrics:
+                  - [AWS/Lambda, Duration, FunctionName, !Sub '${AWS::StackName}-api', {label: p50, stat: p50}]
+                  - [., ., ., ., {label: p95, stat: p95}]
+                  - [., ., ., ., {label: Máxima, stat: Maximum}]
+                yAxis: {left: {min: 0, showUnits: false}}
+            - type: metric
+              x: 16
+              y: 6
+              width: 8
+              height: 6
+              properties:
+                title: Latência p95 da API (ms)
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                stat: p95
+                metrics:
+                  - [AWS/ApiGateway, Latency, ApiId, !Ref HttpApi, {label: API Gateway}]
+                  - [., IntegrationLatency, ., ., {label: Integração (Lambda)}]
+                yAxis: {left: {min: 0, showUnits: false}}
+
+            # ---- errors and CloudFront
+            - type: metric
+              x: 0
+              y: 12
+              width: 8
+              height: 6
+              properties:
+                title: Erros e recusas por hora
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                stat: Sum
+                metrics:
+                  - [AWS/Lambda, Errors, FunctionName, !Sub '${AWS::StackName}-api', {label: Erros da Lambda}]
+                  - [., Throttles, ., ., {label: Throttles da Lambda}]
+                  - [AWS/ApiGateway, 4xx, ApiId, !Ref HttpApi, {label: 4xx da API}]
+                  - [., 5xx, ., ., {label: 5xx da API}]
+                yAxis: {left: {min: 0, showUnits: false}}
+            - type: metric
+              x: 8
+              y: 12
+              width: 8
+              height: 6
+              properties:
+                title: Requisições do CloudFront por hora
+                view: timeSeries
+                region: us-east-1
+                period: 3600
+                stat: Sum
+                metrics:
+                  - [AWS/CloudFront, Requests, DistributionId, !Ref Distribution, Region, Global, {label: Requisições}]
+                yAxis: {left: {min: 0, showUnits: false}}
+            - type: metric
+              x: 16
+              y: 12
+              width: 8
+              height: 6
+              properties:
+                title: Taxa de erro do CloudFront (%)
+                view: timeSeries
+                region: us-east-1
+                period: 3600
+                stat: Average
+                metrics:
+                  - [AWS/CloudFront, 4xxErrorRate, DistributionId, !Ref Distribution, Region, Global, {label: 4xx}]
+                  - [., 5xxErrorRate, ., ., ., ., {label: 5xx}]
+                yAxis: {left: {min: 0, showUnits: false}}
+
+            # ---- DynamoDB
+            - type: metric
+              x: 0
+              y: 18
+              width: 8
+              height: 6
+              properties:
+                title: DynamoDB, capacidade lida por hora
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                stat: Sum
+                metrics:
+                  - [AWS/DynamoDB, ConsumedReadCapacityUnits, TableName, !Ref DataTable, {label: DataTable}]
+                  - [., ., ., !Ref EphemeralTable, {label: EphemeralTable}]
+                yAxis: {left: {min: 0, showUnits: false}}
+            - type: metric
+              x: 8
+              y: 18
+              width: 8
+              height: 6
+              properties:
+                title: DynamoDB, capacidade gravada por hora
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                stat: Sum
+                metrics:
+                  - [AWS/DynamoDB, ConsumedWriteCapacityUnits, TableName, !Ref DataTable, {label: DataTable}]
+                  - [., ., ., !Ref EphemeralTable, {label: EphemeralTable}]
+                yAxis: {left: {min: 0, showUnits: false}}
+            - type: metric
+              x: 16
+              y: 18
+              width: 8
+              height: 6
+              properties:
+                title: DynamoDB, throttles por hora
+                view: timeSeries
+                region: !Ref AWS::Region
+                period: 3600
+                stat: Sum
+                metrics:
+                  - [AWS/DynamoDB, ReadThrottleEvents, TableName, !Ref DataTable, {label: Leitura DataTable}]
+                  - [., WriteThrottleEvents, ., ., {label: Escrita DataTable}]
+                  - [., ReadThrottleEvents, ., !Ref EphemeralTable, {label: Leitura EphemeralTable}]
+                  - [., WriteThrottleEvents, ., ., {label: Escrita EphemeralTable}]
+                yAxis: {left: {min: 0, showUnits: false}}
+
+            # ---- Logs Insights: executions
+            - type: log
+              x: 0
+              y: 24
+              width: 8
+              height: 4
+              properties:
+                title: Execuções da Lambda
+                region: !Ref AWS::Region
+                view: table
+                query: !Sub >-
+                  SOURCE '${ApiFunctionLogGroup}'
+                  | filter @type = "REPORT"
+                  | stats count() as execucoes, pct(@duration, 50) as p50_ms, pct(@duration, 95) as p95_ms,
+                  max(@duration) as max_ms, max(@maxMemoryUsed / 1000 / 1000) as memoria_mb,
+                  sum(@billedDuration) / 1000 as segundos_cobrados
+            - type: log
+              x: 8
+              y: 24
+              width: 8
+              height: 4
+              properties:
+                title: Execuções por faixa de duração
+                region: !Ref AWS::Region
+                view: table
+                query: !Sub >-
+                  SOURCE '${ApiFunctionLogGroup}'
+                  | filter @type = "REPORT"
+                  | stats sum(if(@duration < 100, 1, 0)) as `< 100 ms`,
+                  sum(if(@duration >= 100 and @duration < 500, 1, 0)) as `100–500 ms`,
+                  sum(if(@duration >= 500 and @duration < 1000, 1, 0)) as `0,5–1 s`,
+                  sum(if(@duration >= 1000 and @duration < 2000, 1, 0)) as `1–2 s`,
+                  sum(if(@duration >= 2000, 1, 0)) as `> 2 s`
+            - type: log
+              x: 16
+              y: 24
+              width: 8
+              height: 4
+              properties:
+                title: Partidas a frio (SnapStart)
+                region: !Ref AWS::Region
+                view: table
+                query: !Sub >-
+                  SOURCE '${ApiFunctionLogGroup}'
+                  | filter @type = "REPORT" and @message like /Restore Duration|Init Duration/
+                  | parse @message /Restore Duration: (?<restore>[\d.]+) ms/
+                  | stats count() as partidas, avg(restore) as restore_medio_ms, max(restore) as restore_max_ms,
+                  avg(@duration) as duracao_media_ms
+
+            # ---- Logs Insights: sign-ins and warnings
+            - type: log
+              x: 0
+              y: 28
+              width: 12
+              height: 6
+              properties:
+                title: Logins por hora
+                region: !Ref AWS::Region
+                view: timeSeries
+                stacked: false
+                query: !Sub >-
+                  SOURCE '${ApiFunctionLogGroup}'
+                  | filter @message like /signed in with|GitHub callback rejected/
+                  | stats sum(if(@message like /signed in with GitHub/, 1, 0)) as github,
+                  sum(if(@message like /signed in with a personal access token/, 1, 0)) as token,
+                  sum(if(@message like /GitHub callback rejected/, 1, 0)) as recusados_state
+                  by bin(1h)
+            - type: log
+              x: 12
+              y: 28
+              width: 12
+              height: 6
+              properties:
+                title: Avisos e erros por tipo
+                region: !Ref AWS::Region
+                view: table
+                query: !Sub >-
+                  SOURCE '${ApiFunctionLogGroup}'
+                  | filter @message like /^\[(WARN|ERROR)\]|^(WARNING|SEVERE):/
+                  | parse @message /(?<kind>Invalid cookie header|GitHub callback rejected|GitHub sign-in failed|GitHub error on \S+|Unexpected error on \S+|refused for|Cache read failed|Cache write failed|Class grades failed|Could not read)/
+                  | fields coalesce(kind, "outro") as tipo
+                  | stats count() as ocorrencias by tipo
+                  | sort ocorrencias desc
+
   # ------------------------------------------------------------------------------------------------ cost
 
   Budget:
@@ -389,3 +662,6 @@ Outputs:
     Value: !Ref DataTable
   EphemeralTableName:
     Value: !Ref EphemeralTable
+  DashboardUrl:
+    Description: CloudWatch dashboard of the stack (capability serverless-monitoring)
+    Value: !Sub 'https://${AWS::Region}.console.aws.amazon.com/cloudwatch/home?region=${AWS::Region}#dashboards/dashboard/${MonitoringDashboard}'

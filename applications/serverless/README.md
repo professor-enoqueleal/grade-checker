@@ -153,7 +153,7 @@ Abra **http://localhost:5173** e entre com um personal access token.
 
 ## 3. Publicar na AWS
 
-O `template.yaml` descreve a stack inteira (`grade-checker-serverless`, em `us-east-1`): HTTP API, Lambda, tabelas DynamoDB, bucket privado da SPA e CloudFront. A SPA e a API ficam no mesmo domínio HTTPS (`https://<id>.cloudfront.net`, com `/api/*` indo para a Lambda). Os comandos rodam em `applications/serverless`, com a AWS CLI e o SAM CLI configurados.
+O `template.yaml` descreve a stack inteira (`grade-checker-serverless`, em `us-east-1`): HTTP API, Lambda, tabelas DynamoDB, bucket privado da SPA, CloudFront e o dashboard do CloudWatch. A SPA e a API ficam no mesmo domínio HTTPS (`https://<id>.cloudfront.net`, com `/api/*` indo para a Lambda). Os comandos rodam em `applications/serverless`, com a AWS CLI e o SAM CLI configurados.
 
 ### Uma única vez
 
@@ -189,20 +189,19 @@ Variáveis opcionais: `ENVIRONMENT` (padrão `test`, também a tag `Environment`
 
 A aplicação pode responder num subdomínio de um domínio registrado fora da AWS, por exemplo `gc.enoque.dev`, com o DNS no Cloudflare. O domínio `*.cloudfront.net` continua funcionando. Não há custo: o certificado público do ACM é gratuito, e o CloudFront usa SNI.
 
-1. **Certificado, uma única vez e fora da stack.** Precisa ser em `us-east-1`, a única região que o CloudFront lê:
+1. **Certificado, uma única vez e fora da stack.** Precisa ser em `us-east-1`, a única região que o CloudFront lê. Em produção, o `gc.enoque.dev` usa o certificado curinga `*.enoque.dev` (com `enoque.dev`), compartilhado com outros subdomínios do mesmo domínio: um único certificado e um único registro de validação no DNS. Para pedir um curinga novo:
    ```sh
-   aws acm request-certificate --region us-east-1 --domain-name gc.enoque.dev --validation-method DNS \
-     --tags Key=Application,Value=grade-checker Key=Component,Value=serverless Key=ManagedBy,Value=cli \
-     --query CertificateArn --output text
+   aws acm request-certificate --region us-east-1 --domain-name '*.enoque.dev' --subject-alternative-names enoque.dev \
+     --validation-method DNS --query CertificateArn --output text
    aws acm describe-certificate --region us-east-1 --certificate-arn <ARN> \
      --query 'Certificate.DomainValidationOptions[0].ResourceRecord'
    ```
-   Crie no Cloudflare o CNAME de validação mostrado (`Name` → `Value`, nuvem cinza) e espere o status `ISSUED` (`aws acm wait certificate-validated --region us-east-1 --certificate-arn <ARN>`). **Mantenha esse registro:** é com ele que o ACM renova o certificado.
+   Crie no Cloudflare o CNAME de validação mostrado (`Name` → `Value`, nuvem cinza) e espere o status `ISSUED` (`aws acm wait certificate-validated --region us-east-1 --certificate-arn <ARN>`). **Mantenha esse registro:** é com ele que o ACM renova o certificado. Se o curinga já existir na conta, use o ARN dele e pule este passo.
 2. **Deploy** com `APP_DOMAIN=gc.enoque.dev APP_CERTIFICATE_ARN=<ARN>` (ou as variáveis do repositório de mesmo nome, no GitHub Actions). No fim, o script mostra o alvo do CNAME.
 3. **DNS no Cloudflare:** CNAME `gc` → o `DistributionDomainName` da stack (`<id>.cloudfront.net`), em **DNS only** (nuvem cinza). Com o proxy do Cloudflare ligado, seriam duas CDNs em série.
 4. **GitHub App de produção:** `https://gc.enoque.dev/api/auth/callback` como **primeira** callback URL. O desenvolvimento local usa outro GitHub App, com a callback `http://localhost:5173/api/auth/callback`, então o app de produção não precisa ser alterado para testar em localhost.
 
-Para voltar ao domínio padrão, faça o deploy sem as duas variáveis. O certificado pode ficar na conta.
+Para voltar ao domínio padrão, faça o deploy sem as duas variáveis. O certificado pode ficar na conta (ele também atende os outros subdomínios). Para trocar de certificado, mude `APP_CERTIFICATE_ARN` e faça o deploy de novo, com a mesma versão: o CloudFront troca o certificado sem tirar o site do ar. Só apague o certificado antigo depois, quando `InUseBy` dele estiver vazio.
 
 Todos os recursos que aceitam tag recebem `Application=grade-checker`, `Component=serverless`, `Environment`, `ManagedBy=cloudformation` e `Repository=professor-enoqueleal/grade-checker`. Para listá-los:
 
@@ -210,6 +209,14 @@ Todos os recursos que aceitam tag recebem `Application=grade-checker`, `Componen
 aws resourcegroupstaggingapi get-resources --tag-filters Key=Application,Values=grade-checker Key=Component,Values=serverless \
   --query 'ResourceTagMappingList[].ResourceARN'
 ```
+
+### Monitoramento
+
+A stack cria o dashboard `grade-checker-serverless` no CloudWatch; o link sai no output `DashboardUrl`. Ele abre nas últimas 24 horas e mostra:
+- **métricas da AWS, por hora:** um resumo do período (invocações, erros, throttles, concorrência máxima, 4xx e 5xx da API, requisições do CloudFront), invocações, duração e latência, erros, CloudFront e DynamoDB;
+- **consultas do Logs Insights nos logs da função:** execuções (p50, p95, memória, tempo cobrado), faixas de duração, partidas a frio do SnapStart, logins por hora (pelo GitHub, por token e recusados por `state` inválido) e avisos e erros por tipo.
+
+Os painéis de log dependem do texto de algumas mensagens (`signed in with GitHub`, `signed in with a personal access token`, `GitHub callback rejected`); mudar essas mensagens zera o painel correspondente. Cada abertura do dashboard lê os logs do período nesses painéis (US$0,005 por GB, desprezível no volume atual).
 
 ### Pelo GitHub Actions
 
@@ -229,7 +236,7 @@ Três workflows, na raiz do repositório (`.github/workflows/`), trabalham nesta
      ManagedBy=cloudformation Repository=professor-enoqueleal/grade-checker
    aws cloudformation describe-stacks --stack-name grade-checker-github-deploy --query 'Stacks[0].Outputs[0].OutputValue' --output text
    ```
-   Só workflows do branch `main` deste repositório conseguem assumir a role. Ela só lê certificados do ACM, para associar o do domínio próprio ao CloudFront. As permissões ficam limitadas aos recursos da stack `grade-checker-serverless` sempre que a AWS permite.
+   Só workflows do branch `main` deste repositório conseguem assumir a role. **Quando o `github-oidc.yaml` muda** (por exemplo, a permissão do dashboard do CloudWatch), rode o mesmo `aws cloudformation deploy` antes da próxima Release. Ela só lê certificados do ACM, para associar o do domínio próprio ao CloudFront. As permissões ficam limitadas aos recursos da stack `grade-checker-serverless` sempre que a AWS permite.
 2. Crie as variáveis do repositório (*Settings → Secrets and variables → Actions → Variables*; o GitHub reserva o prefixo `GITHUB_`). Nenhuma é segredo:
    ```sh
    gh variable set AWS_DEPLOY_ROLE_ARN --body "<ARN mostrado acima>"

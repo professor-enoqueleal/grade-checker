@@ -16,7 +16,7 @@ flowchart LR
   user -- "HTTPS" --> cf
 
   subgraph aws["AWS: stack grade-checker-serverless (us-east-1)"]
-    acm["ACM<br/>certificado gc.enoque.dev"]
+    acm["ACM<br/>certificado *.enoque.dev"]
     cf["CloudFront<br/>HTTP/2 e 3, TLS 1.2+"]
     cff["CloudFront Function<br/>rotas da SPA → /index.html"]
     s3[("S3<br/>SPA Vue (privado, OAC)")]
@@ -26,6 +26,7 @@ flowchart LR
     eph[("DynamoDB EphemeralTable<br/>sessões, state do OAuth, cache<br/>TTL em expiresAt")]
     ssm[["SSM Parameter Store<br/>client secret (SecureString)"]]
     logs["CloudWatch Logs<br/>14 dias"]
+    dash["CloudWatch Dashboard<br/>métricas e Logs Insights"]
     budget["AWS Budgets<br/>alerta mensal (opcional)"]
 
     acm -. "certificado" .-> cf
@@ -35,6 +36,7 @@ flowchart LR
     lambda --> eph
     lambda -. "lê uma vez" .-> ssm
     lambda -.-> logs
+    logs -. "consultas" .-> dash
   end
 
   lambda -- "token do usuário" --> github
@@ -53,7 +55,8 @@ flowchart LR
 | `DataTable` | DynamoDB (sob demanda) | Dados permanentes, numa tabela única (`PK`/`SK`): grupos (`GROUP#`), membros (`MEMBER#`), repositórios (`REPO#`) e apelidos de autor (`ALIAS#`). Tem recuperação para um ponto no tempo (PITR). |
 | `EphemeralTable` | DynamoDB (sob demanda) | Dados de vida curta, apagados pelo TTL do DynamoDB em `expiresAt`: sessões (`SESSION#`), `state` do login OAuth (`STATE#`) e o segundo nível do cache dos relatórios (`CACHE#`). |
 | Parâmetro do SSM | SSM Parameter Store | O client secret do GitHub App (`/grade-checker/github-client-secret`), criado à mão uma vez e fora da stack. A função só tem permissão de ler esse parâmetro. |
-| Certificado | ACM | Certificado de `gc.enoque.dev`, pedido uma vez, fora da stack, com validação por DNS no Cloudflare. |
+| Certificado | ACM | Certificado curinga `*.enoque.dev` (com `enoque.dev`), pedido uma vez, fora da stack, com validação por DNS no Cloudflare e compartilhado com outros subdomínios. A stack recebe o ARN pelo parâmetro `CertificateArn`. |
+| `MonitoringDashboard` | CloudWatch Dashboard | Dashboard `grade-checker-serverless` (link no output `DashboardUrl`): métricas por hora da Lambda, da API, do CloudFront e do DynamoDB e consultas do Logs Insights nos logs da função (faixas de duração, partidas a frio, logins, avisos e erros). |
 | `Budget` | AWS Budgets | Orçamento mensal com alerta por e-mail. Só é criado quando `BUDGET_EMAIL` é informado. |
 
 Todos os recursos recebem as tags `Application=grade-checker`, `Component=serverless`, `Environment`, `ManagedBy=cloudformation` e `Repository`, usadas para separar o custo no Cost Explorer.

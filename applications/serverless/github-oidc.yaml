@@ -129,6 +129,22 @@ Resources:
                 Effect: Allow
                 Action: logs:*
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AppStackName}-*
+              # the CloudWatch dashboard of the stack (named after it); the stack tags are propagated to it
+              - Sid: Dashboard
+                Effect: Allow
+                Action:
+                  - cloudwatch:PutDashboard
+                  - cloudwatch:GetDashboard
+                  - cloudwatch:DeleteDashboards
+                  - cloudwatch:TagResource
+                  - cloudwatch:UntagResource
+                  - cloudwatch:ListTagsForResource
+                Resource: !Sub arn:${AWS::Partition}:cloudwatch::${AWS::AccountId}:dashboard/${AppStackName}
+              # used by CloudFormation for the dashboard; it cannot be limited to one resource
+              - Sid: DashboardList
+                Effect: Allow
+                Action: cloudwatch:ListDashboards
+                Resource: '*'
               # only the roles of the stack (the role of the function, created by SAM)
               - Sid: StackRoles
                 Effect: Allow

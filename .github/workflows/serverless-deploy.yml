@@ -73,6 +73,11 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
+        # key of its own (this file is part of it): the deploy downloads less than the CI and must not save their cache
+        cache-dependency-path: |
+          applications/library-core/pom.xml
+          applications/serverless/lambda/pom.xml
+          .github/workflows/serverless-deploy.yml
 
     - name: Set up AWS SAM CLI
       uses: aws-actions/setup-sam@v2

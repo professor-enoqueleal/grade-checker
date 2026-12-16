@@ -55,6 +55,11 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: maven
+        # key of its own, shared by the CI and the release of the serverless version: with the default one (every pom.xml)
+        # the cache of the monolith, without the AWS SDK, was restored and the SDK was downloaded on every run
+        cache-dependency-path: |
+          applications/library-core/pom.xml
+          applications/serverless/lambda/pom.xml
 
     - name: Set up Node 22
       uses: actions/setup-node@v4

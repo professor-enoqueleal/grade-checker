@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { confirmAction } from '../../support/confirm';
 import { currentClassId } from '../../support/classes';
 import { githubToken, groupId, skipWithoutToken, testGroups } from '../../support/env';
 
@@ -134,8 +135,7 @@ test.describe('Group management', () => {
       await expect(line.locator('.group-members')).toHaveText('1');
 
       // archive: out of the home and /grades, /detail 404, listed as archived
-      page.once('dialog', (d) => d.accept());
-      await Promise.all([page.waitForURL(/\/groups$/), line.locator('.archive-group-link').click()]);
+      await confirmAction(page, line.locator('.archive-group-link'));
       await expect(row(page, 'archived-groups-table', second.stored)).toHaveCount(1);
       await expect(row(page, 'groups-table', second.stored)).toHaveCount(0);
       await page.goto('/home');

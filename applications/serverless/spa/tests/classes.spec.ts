@@ -63,17 +63,26 @@ describe('classes page (openspec capability serverless-classes-page)', () => {
   });
 
   it('archive asks first, with the number of groups; restore does not ask', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     const w = await page();
     await w.find('.archive-class-link').trigger('click');
-    expect(confirm.mock.calls[0][0]).toContain('Archive 2027-1? 2 groups');
-    expect(api.archiveClass).not.toHaveBeenCalled();
-    await w.find('.archive-class-link').trigger('click');
-    expect(api.archiveClass).toHaveBeenCalledWith(2);
+    expect(w.find('#confirmModalLabel').text()).toBe('Archive 2027-1?');
+    expect(w.find('#confirm-message').text()).toContain('2 groups of the class disappear');
+    expect(w.find('#confirm-action').text()).toBe('Archive');
+    // Cancel, Esc, the X and a click outside all end in this event of Bootstrap
+    w.find('#confirmModal').element.dispatchEvent(new Event('hidden.bs.modal'));
     await flushPromises();
+    expect(api.archiveClass).not.toHaveBeenCalled();
+    // the previous question is over: its button does nothing
+    await w.find('#confirm-action').trigger('click');
+    await flushPromises();
+    expect(api.archiveClass).not.toHaveBeenCalled();
+
+    await w.find('.archive-class-link').trigger('click');
+    await w.find('#confirm-action').trigger('click');
+    await flushPromises();
+    expect(api.archiveClass).toHaveBeenCalledWith(2);
     await w.find('.restore-class-link').trigger('click');
     expect(api.restoreClass).toHaveBeenCalledWith(1);
-    expect(confirm).toHaveBeenCalledTimes(2);
   });
 
   it('the form warns about new dates, sends empty dates as null and shows the error in Portuguese', async () => {

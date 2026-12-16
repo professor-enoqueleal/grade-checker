@@ -6,6 +6,7 @@ import { api } from '@/api';
 import { ApiError, errorMessage } from '@/api/client';
 import type { GroupMembersResponse, Member } from '@/api/types';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
+import ConfirmModal from '@/components/ConfirmModal.vue';
 import MemberFormModal from '@/components/MemberFormModal.vue';
 
 /** "Manage members" (openspec capability group-members), administrators only: list, add, edit (name and login), remove. */
@@ -19,6 +20,7 @@ const data = ref<GroupMembersResponse | null>(null);
 const pageError = ref<(() => string) | null>(null);
 const alert = ref<(() => string) | null>(null);
 const form = ref<InstanceType<typeof MemberFormModal> | null>(null);
+const confirmation = ref<InstanceType<typeof ConfirmModal> | null>(null);
 
 async function load() {
   data.value = await api.members(groupId);
@@ -33,7 +35,12 @@ async function reload() {
 }
 
 async function remove(member: Member) {
-  if (!window.confirm(t('members.confirmRemove', { login: member.login }))) return;
+  const confirmed = await confirmation.value?.ask({
+    title: t('members.confirmRemoveTitle', { login: member.login }),
+    message: t('members.confirmRemove'),
+    action: t('members.remove'),
+  });
+  if (!confirmed) return;
   alert.value = null;
   try {
     await api.removeMember(groupId, member.login);
@@ -102,6 +109,7 @@ onMounted(async () => {
       </div>
 
       <MemberFormModal ref="form" :group-id="groupId" @saved="reload" />
+      <ConfirmModal ref="confirmation" />
     </template>
   </main>
 </template>

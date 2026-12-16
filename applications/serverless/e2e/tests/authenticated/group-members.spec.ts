@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { confirmAction } from '../../support/confirm';
 import { captureStats } from '../../support/dashboard';
 import { aliasGroupId, githubToken, skipWithoutToken } from '../../support/env';
 
@@ -88,8 +89,7 @@ test.describe('Group members', () => {
     const before = await counters(page);
 
     try {
-      page.once('dialog', (d) => d.accept());
-      await reloading(page, () => unmark.click());
+      await reloading(page, () => confirmAction(page, unmark));
       await expect(page.locator(`.mark-member-link[data-login="${login}"]`)).toBeVisible();
       expect((await counters(page)).members).toBe(before.members - 1);
       await expect(page.locator(`.card[data-login="${login}"] .member-badge`)).toHaveCount(0);
@@ -179,8 +179,7 @@ test.describe('Group members', () => {
       await expect(page.locator(`#contributions-tbody tr[data-login="${outsider}"] td`).nth(1)).toHaveText('0');
 
       // "Unmark" on the card still removes the member (and the card)
-      page.once('dialog', (d) => d.accept());
-      await reloading(page, () => card.locator('.unmark-member-link').click());
+      await reloading(page, () => confirmAction(page, card.locator('.unmark-member-link')));
       await expect(page.locator(`.card[data-login="${outsider}"]`)).toHaveCount(0);
       expect(await counters(page)).toEqual(before);
     } finally {
@@ -228,14 +227,12 @@ test.describe('Group members', () => {
       await expect(row(page, renamed).locator('.member-name')).toHaveText('Octo Cat');
 
       // Remove is blocked while the association (now of the new login) exists
-      page.once('dialog', (d) => d.accept());
-      await row(page, renamed).locator('.remove-member-link').click();
+      await confirmAction(page, row(page, renamed).locator('.remove-member-link'));
       await expect(page.locator('#members-alert')).toHaveText('Unlink the identities linked to this student before removing them.');
 
       // without the association, Remove works
       await page.request.delete(aliases(), { params: { identityKey: key }, headers: ajax });
-      page.once('dialog', (d) => d.accept());
-      await reloading(page, () => row(page, renamed).locator('.remove-member-link').click());
+      await reloading(page, () => confirmAction(page, row(page, renamed).locator('.remove-member-link')));
       await expect(row(page, renamed)).toHaveCount(0);
     } finally {
       await page.request.delete(aliases(), { params: { identityKey: key }, headers: ajax });

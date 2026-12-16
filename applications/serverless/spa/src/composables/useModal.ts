@@ -5,9 +5,17 @@ import { Modal } from 'bootstrap';
 export function useModal() {
   const element = ref<HTMLElement | null>(null);
   let modal: Modal | null = null;
+  // Bootstrap ignores hide() during the opening animation: the request waits for the end of it
+  let opening = false;
+  let hideWhenShown = false;
 
   onMounted(() => {
-    if (element.value) modal = Modal.getOrCreateInstance(element.value);
+    if (!element.value) return;
+    modal = Modal.getOrCreateInstance(element.value);
+    element.value.addEventListener('shown.bs.modal', () => {
+      opening = false;
+      if (hideWhenShown) modal?.hide();
+    });
   });
   onBeforeUnmount(() => {
     modal?.dispose();
@@ -21,7 +29,14 @@ export function useModal() {
 
   return {
     element,
-    show: () => modal?.show(),
-    hide: () => modal?.hide(),
+    show: () => {
+      opening = true;
+      hideWhenShown = false;
+      modal?.show();
+    },
+    hide: () => {
+      if (opening) hideWhenShown = true;
+      else modal?.hide();
+    },
   };
 }

@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { confirmAction } from '../../support/confirm';
 import { classes } from '../../support/classes';
 import { ajax, githubToken, groupId, skipWithoutToken } from '../../support/env';
 
@@ -100,13 +101,22 @@ test.describe('Classes', () => {
       await saveClass(page);
       await expect(line.locator('.milestone-cell[data-milestone="2"]')).toHaveText('Apr 1, 2027 – May 19, 2027');
 
+      // Cancel and Esc archive nothing, and the focus goes back to the link
+      const archive = line.locator('.archive-class-link');
+      const modal = page.locator('#confirmModal');
+      for (const dismiss of [() => page.locator('#confirm-cancel').click(), () => page.keyboard.press('Escape')]) {
+        await archive.click();
+        await expect(page.locator('#confirm-cancel')).toBeFocused();
+        await dismiss();
+        await expect(modal).toBeHidden();
+        await expect(archive).toBeFocused();
+      }
+      await expect(line).toHaveCount(1);
+
       // archive: the group disappears for everybody
-      let question = '';
-      page.once('dialog', (d) => { question = d.message(); d.accept(); });
-      await line.locator('.archive-class-link').click();
+      await confirmAction(page, archive, [`Archive ${className}?`, '1 group of the class disappears']);
       const old = page.locator(`#archived-classes-table tr[data-class-id="${classId}"]`);
       await expect(old).toHaveCount(1);
-      expect(question).toContain(`Archive ${className}? 1 group`);
       expect((await page.request.get(`/api/groups/${id}`)).status()).toBe(404);
       await page.goto('/home');
       await expect(page.locator('.card .list-group-item', { hasText: group.name })).toHaveCount(0);

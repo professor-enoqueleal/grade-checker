@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { confirmAction } from '../../support/confirm';
 import { captureStats } from '../../support/dashboard';
 import { aliasGroupId, githubToken, skipWithoutToken } from '../../support/env';
 
@@ -73,9 +74,8 @@ test.describe('Manual association of identities', () => {
       expect(reloaded.rows.some((s) => (s as { identityKey?: string }).identityKey === key)).toBe(false);
 
       // unlink
-      page.once('dialog', (dialog) => dialog.accept());
       const { body: afterUnlink } = await captureStats(page, () =>
-        page.locator(`.unlink-identity-button[data-identity-key="${key}"]`).click());
+        confirmAction(page, page.locator(`.unlink-identity-button[data-identity-key="${key}"]`)));
       expect(afterUnlink.rows.some((s) => (s as { identityKey?: string }).identityKey === key)).toBe(true);
       await expect(noAccountRow).toHaveCount(1);
     } finally {

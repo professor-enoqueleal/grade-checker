@@ -6,6 +6,7 @@ import { errorMessage } from '@/api/client';
 import type { ClassMilestone, Classroom } from '@/api/types';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
 import ClassFormModal from '@/components/ClassFormModal.vue';
+import ConfirmModal from '@/components/ConfirmModal.vue';
 import { clearConfig } from '@/composables/useConfig';
 import { formatDay } from '@/i18n/dates';
 
@@ -19,6 +20,7 @@ const classes = ref<Classroom[] | null>(null);
 const pageError = ref<(() => string) | null>(null);
 const alert = ref<(() => string) | null>(null);
 const form = ref<InstanceType<typeof ClassFormModal> | null>(null);
+const confirmation = ref<InstanceType<typeof ConfirmModal> | null>(null);
 
 const active = computed(() => (classes.value ?? []).filter((c) => !c.archivedOn));
 const archived = computed(() => (classes.value ?? []).filter((c) => c.archivedOn));
@@ -50,8 +52,13 @@ async function change(action: 'archive' | 'restore', id: number) {
   }
 }
 
-function archive(c: Classroom) {
-  if (!window.confirm(t('classes.confirmArchive', { name: c.name, n: c.groups }, c.groups))) return;
+async function archive(c: Classroom) {
+  const confirmed = await confirmation.value?.ask({
+    title: t('classes.confirmArchiveTitle', { name: c.name }),
+    message: t('classes.confirmArchive', { n: c.groups }, c.groups),
+    action: t('groups.archive'),
+  });
+  if (!confirmed) return;
   change('archive', c.id);
 }
 
@@ -137,6 +144,7 @@ onMounted(async () => {
       </template>
 
       <ClassFormModal ref="form" @saved="reload" />
+      <ConfirmModal ref="confirmation" />
     </template>
   </main>
 </template>

@@ -6,6 +6,7 @@ import { api } from '@/api';
 import { ApiError, errorMessage } from '@/api/client';
 import type { ArchivedGroup, Classroom, GroupSummary } from '@/api/types';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
+import ConfirmModal from '@/components/ConfirmModal.vue';
 import GroupFormModal from '@/components/GroupFormModal.vue';
 import { clearConfig } from '@/composables/useConfig';
 import { gitHubLink, repositoryLabel } from '@/utils/format';
@@ -24,6 +25,7 @@ const classes = ref<Classroom[] | null>(null);
 const pageError = ref<(() => string) | null>(null);
 const alert = ref<(() => string) | null>(null);
 const form = ref<InstanceType<typeof GroupFormModal> | null>(null);
+const confirmation = ref<InstanceType<typeof ConfirmModal> | null>(null);
 
 async function load() {
   const [active, old, all] = await Promise.all([api.groups(), api.archivedGroups(), api.classes()]);
@@ -51,8 +53,13 @@ async function change(action: 'archive' | 'restore', id: number) {
   }
 }
 
-function archive(group: GroupSummary) {
-  if (!window.confirm(t('groups.confirmArchive', { name: group.name }))) return;
+async function archive(group: GroupSummary) {
+  const confirmed = await confirmation.value?.ask({
+    title: t('groups.confirmArchiveTitle', { name: group.name }),
+    message: t('groups.confirmArchive'),
+    action: t('groups.archive'),
+  });
+  if (!confirmed) return;
   change('archive', group.id);
 }
 
@@ -156,6 +163,7 @@ onMounted(async () => {
       </div>
 
       <GroupFormModal ref="form" :classes="classes" @saved="reload" />
+      <ConfirmModal ref="confirmation" />
     </template>
   </main>
 </template>

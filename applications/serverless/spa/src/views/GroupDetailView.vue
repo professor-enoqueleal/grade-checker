@@ -9,6 +9,7 @@ import type { ContributionsReport, GroupDetail } from '@/api/types';
 import { useConfig } from '@/composables/useConfig';
 import { useSession } from '@/composables/useSession';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
+import ConfirmModal from '@/components/ConfirmModal.vue';
 import ContributionsTable from '@/components/ContributionsTable.vue';
 import ContributorCard from '@/components/ContributorCard.vue';
 import GradingExplanation from '@/components/GradingExplanation.vue';
@@ -37,6 +38,7 @@ const detail = shallowRef<GroupDetail | null>(null);
 const pageError = ref<(() => string) | null>(null);
 const membersError = ref<(() => string) | null>(null);
 const memberBusy = ref(false);
+const confirmation = ref<InstanceType<typeof ConfirmModal> | null>(null);
 
 // ------------------------------------------------------------ group, contributors and members
 
@@ -58,7 +60,12 @@ async function markMember(login: string) {
 }
 
 async function unmarkMember(login: string) {
-  if (!window.confirm(t('members.confirmRemove', { login }))) return;
+  const confirmed = await confirmation.value?.ask({
+    title: t('members.confirmRemoveTitle', { login }),
+    message: t('members.confirmRemove'),
+    action: t('members.remove'),
+  });
+  if (!confirmed) return;
   memberBusy.value = true;
   membersError.value = null;
   try {
@@ -177,7 +184,12 @@ const linesLabel = (item: TooltipItem<'bar'>) => `${item.dataset.label}: ${item.
 const linkModal = ref<InstanceType<typeof LinkIdentityModal> | null>(null);
 
 async function unlink(identityKey: string, label: string) {
-  if (!window.confirm(t('detail.confirmUnlink', { label }))) return;
+  const confirmed = await confirmation.value?.ask({
+    title: t('detail.confirmUnlinkTitle', { label }),
+    message: t('detail.confirmUnlink'),
+    action: t('table.unlink'),
+  });
+  if (!confirmed) return;
   try {
     await api.unlinkIdentity(groupId, identityKey);
     await loadReport();
@@ -331,4 +343,5 @@ onMounted(async () => {
 
   <!-- outside <main>, as in the JSP: the grading explanation is the last block of the page -->
   <LinkIdentityModal v-if="isAdmin && detail" ref="linkModal" :group-id="groupId" :students="detail.aliasTargets" @linked="loadReport" />
+  <ConfirmModal v-if="isAdmin" ref="confirmation" />
 </template>

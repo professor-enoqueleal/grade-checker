@@ -83,6 +83,20 @@ public final class Milestones {
         return new Milestones(zone, list);
     }
 
+    /**
+     * Milestones from dates: start and end of milestone 1, of milestone 2 and so on; a missing pair (null) is a milestone
+     * not configured.
+     */
+    public static Milestones ofDates(ZoneId zone, LocalDate... startsAndEnds) {
+        Properties p = new Properties();
+        p.setProperty("milestone.timezone", zone.getId());
+        for (int i = 0; i < startsAndEnds.length; i++) {
+            if (startsAndEnds[i] == null) continue;
+            p.setProperty("milestone." + (i / 2 + 1) + (i % 2 == 0 ? ".start" : ".end"), startsAndEnds[i].toString());
+        }
+        return of(p);
+    }
+
     private static Milestone parse(Properties p, int n, ZoneId zone) {
 
         String label = trim(p.getProperty("milestone." + n + ".label"));

@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/api';
 import { ApiError, errorMessage } from '@/api/client';
-import type { GroupGrades } from '@/api/types';
+import type { Classroom, GroupGrades } from '@/api/types';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
 import { download, gradesCsv, type CsvGroup } from '@/utils/csv';
 import { formatGrade } from '@/utils/format';
 import { MILESTONE_KEYS, milestoneHeader } from '@/utils/grades';
 
 /**
- * Class grades (openspec capability class-gradebook), administrators only: every student of every group, grades of
- * the period All. Groups load progressively, at most 3 at a time (each one may take a few GitHub reports).
+ * Class grades (openspec capability class-gradebook), administrators only: every student of the groups of one class
+ * (/grades?class=; default: the newest active class, or the newest archived one), grades of the period All. An archived
+ * class can be read too, with its own milestones; its groups have no page, so they have no link. Groups load progressively, at most 3 at a time (each one may take a few GitHub reports).
  * The CSV is generated here, from the grades already loaded (it was /grades.csv on the server).
  */
 const PARALLEL = 3;
@@ -35,6 +37,11 @@ interface Row {
 }
 
 const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const classes = ref<Classroom[]>([]);
+const classId = ref<number | null>(null);
+const archivedClass = computed(() => !!classes.value.find((c) => c.id === classId.value)?.archivedOn);
 // messages are computed on render, so they follow a change of language
 const forbidden = ref<(() => string) | null>(null);
 const loadError = ref<(() => string) | null>(null);
@@ -139,13 +146,21 @@ function exportCsv() {
   download('grades.csv', gradesCsv(data));
 }
 
+/** Another class: another URL, and the page starts again (App.vue keys the page by the URL). */
+function chooseClass(event: Event) {
+  router.push({ name: 'grades', query: { class: (event.target as HTMLSelectElement).value } });
+}
+
 onMounted(async () => {
   try {
-    const book = await api.gradebook();
+    classes.value = (await api.classes()).classes;
+    const asked = Number(route.query.class);
+    classId.value = asked > 0 ? asked : (classes.value.find((c) => !c.archivedOn) ?? classes.value[0]).id;
+    const book = await api.gradebook(classId.value);
     groups.value = book.groups.map((g) => ({ ...g, status: 'pending', grades: null, failure: null }));
   } catch (e) {
     const message = () => errorMessage(e, t('grades.loadError'));
-    if (e instanceof ApiError && e.status === 403) forbidden.value = message;
+    if (e instanceof ApiError && e.status === 403) forbidden.value = () => t('errors.gradesForbidden');
     else loadError.value = message;
     return;
   }
@@ -172,6 +187,10 @@ onMounted(async () => {
       <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h4 class="mb-0">{{ t('grades.title') }}</h4>
         <div class="d-flex flex-wrap gap-2">
+          <select v-if="classes.length > 0" class="form-select form-select-sm w-auto" id="grades-class" :value="classId"
+                  :aria-label="t('groups.colClass')" @change="chooseClass">
+            <option v-for="c in classes" :key="c.id" :value="c.id">{{ c.archivedOn ? t('grades.archivedClass', { name: c.name }) : c.name }}</option>
+          </select>
           <input v-model="filter" type="search" class="form-control form-control-sm w-auto grades-filter" id="grades-filter"
                  :placeholder="t('grades.filter')" :aria-label="t('grades.filter')">
           <button type="button" class="btn btn-sm btn-outline-primary" id="export-csv" :disabled="pending"
@@ -202,7 +221,8 @@ onMounted(async () => {
             <tr v-for="row in visible" :key="row.key" class="grade-row"
                 :class="{ pending: row.group.status === 'pending' && row.login, 'group-error': row.group.status === 'error', 'empty-group': !row.login }"
                 :data-group-id="row.group.id" :data-group-name="row.group.name" :data-login="row.login">
-              <td><RouterLink :to="{ path: '/detail', query: { id: String(row.group.id) } }">{{ row.group.name }}</RouterLink></td>
+              <td v-if="archivedClass">{{ row.group.name }}</td>
+              <td v-else><RouterLink :to="{ path: '/detail', query: { id: String(row.group.id) } }">{{ row.group.name }}</RouterLink></td>
               <td v-if="!row.login" colspan="6" class="text-body-secondary">{{ t('grades.noStudents') }}</td>
               <template v-else>
                 <td class="student-login">{{ row.login }}</td>

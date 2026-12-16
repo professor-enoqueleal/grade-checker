@@ -5,6 +5,16 @@ Versionamento semântico:
 - **minor:** regra nova compatível. Qualquer mudança no **valor das notas** sobe pelo menos a minor;
 - **major:** mudança incompatível da API ou da regra.
 
+## 1.1.0
+
+Turmas (change `serverless-classes`). Compatível com a 1.0.0: quem não usa turmas continua com os construtores antigos e um único `PeriodResolver`.
+
+- **`Classroom`, porta `ClassroomRepository` e caso de uso `ClassroomManagement`:** nome, datas dos marcos, arquivar e restaurar.
+- **`GroupPeriods`:** relatório, histórico e notas usam os marcos da turma do grupo; `Report` e `History` devolvem esses períodos.
+- **Grupos:** `classId` e `className`; `GroupManagement` exige uma turma ativa quando recebe o `ClassroomManagement`.
+- **Notas de turma arquivada:** `ClassGradesQuery.groups(classId)`, com os marcos dela.
+- **Correção:** `GradingExplanation` e `CommitActivity` não falham mais com um marco sem datas.
+
 ## 1.0.0 (2026-11-09)
 
 Primeira versão: o núcleo que as versões Jetty e serverless tinham copiado, num artefato só (change `core-library`).

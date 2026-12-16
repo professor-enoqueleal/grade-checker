@@ -86,7 +86,7 @@ public class MilestoneGradesTest {
     }
 
     private MilestoneGrades.GroupGrades grades(String now, List<String> students) {
-        return new MilestoneGrades(gitHub, aliases, resolver(now), GradingConfig.defaults()).grades(group, students, "token");
+        return new MilestoneGrades(gitHub, aliases, GradingConfig.defaults()).grades(resolver(now), group, students, "token");
     }
 
     private MilestoneGrades.GroupGrades grades() {

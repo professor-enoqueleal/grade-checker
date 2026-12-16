@@ -1,7 +1,6 @@
 package br.com.gradechecker.tools;
 
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoClient;
-import br.com.gradechecker.adapter.outbound.dynamodb.DynamoGroupRepository;
 
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeDefinition;
@@ -35,7 +34,7 @@ public final class LocalSetup {
         waitFor(dynamo.client(), endpoint);
         List<String> created = createTables(dynamo);
         System.out.println("LocalSetup: tables " + (created.isEmpty() ? "already exist" : "created: " + created));
-        System.out.println("LocalSetup: seed created " + Seed.run(new DynamoGroupRepository(dynamo)) + " group(s)");
+        System.out.println("LocalSetup: seed created " + Seed.run(Seed.groups(dynamo)) + " group(s)");
     }
 
     /** Creates the missing tables; returns their names. */

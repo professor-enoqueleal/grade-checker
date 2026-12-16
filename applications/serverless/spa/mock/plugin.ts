@@ -53,7 +53,8 @@ function signIn(res: ServerResponse, login: string) {
 }
 
 function summary(g: data.MockGroup) {
-  return { id: g.id, name: g.name, repositoryUrl: data.repositoryUrl(g), owner: g.owner, repository: g.repository, members: g.members.length };
+  return { id: g.id, name: g.name, repositoryUrl: data.repositoryUrl(g), owner: g.owner, repository: g.repository, members: g.members.length,
+    classId: g.classId, className: data.classOf(g).name };
 }
 
 const LOGIN_PATTERN = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
@@ -64,6 +65,9 @@ function validatedGroup(ctx: Ctx, editedId: number | null) {
   if (!name) throw new HttpError(400, 'bad_request', 'The group name is required.');
   const match = REPOSITORY_PATTERN.exec(str(ctx.body.repositoryUrl));
   if (!match) throw new HttpError(400, 'bad_request', 'Enter the URL of a GitHub repository (https://github.com/owner/repository).');
+  const classId = Number(ctx.body.classId);
+  if (!(classId > 0)) throw new HttpError(400, 'bad_request', 'Select the class of the group.');
+  if (!data.classes.some((c) => c.id === classId && !c.archivedOn)) throw new HttpError(404, 'not_found', 'Class not found.');
   const [owner, repository] = [match[2], match[3]];
   if (repository.includes('does-not-exist')) throw new HttpError(400, 'invalid_repository', 'Repository not found or not accessible with this token.');
   const other = data.groups.find((g) => g.id !== editedId
@@ -73,7 +77,7 @@ function validatedGroup(ctx: Ctx, editedId: number | null) {
       ? 'This repository is already registered in an archived group. Restore it instead.'
       : 'This repository is already registered.');
   }
-  return { name: name.slice(0, 255), owner, repository };
+  return { name: name.slice(0, 255), owner, repository, classId };
 }
 
 const routes: [string, RegExp, Handler, { public?: boolean }?][] = [];
@@ -120,9 +124,12 @@ route('POST', '/api/auth/logout', (ctx) => {
 
 // ------------------------------------------------------------------------------------------- authenticated
 
-route('GET', '/api/config', () => data.config());
+route('GET', '/api/config', (ctx) => {
+  const id = ctx.query.get('groupId');
+  return data.config(id ? data.classOf(group({ ...ctx, params: { id } })) : data.currentClass());
+});
 
-route('GET', '/api/groups', () => data.groups.filter((g) => g.archivedOn === null).map(summary));
+route('GET', '/api/groups', () => data.groups.filter(data.isActive).map(summary));
 
 route('GET', '/api/groups/archived', (ctx) => {
   requireAdmin(ctx, 'Only administrators can manage groups.');
@@ -157,15 +164,82 @@ route('GET', '/api/groups/{id}/commits', (ctx) => {
   const known = ['m1', 'm2', 'm3', 'all', 'custom'].includes(period);
   const used = known ? period : 'all';
   const { rows, alsoCounted, activity } = data.commits(g, author, used);
-  const m = data.MILESTONES.find((x) => x.key === used);
+  const list = data.milestones(data.classOf(g));
+  const m = list.find((x) => x.key === used);
   return {
     author, period: used,
     periodText: used === 'all' ? 'All history' : m ? `${m.startText} – ${m.endText}` : `${ctx.query.get('since')} – ${ctx.query.get('until')}`,
-    ...data.bounds(used, ctx.query.get('since'), ctx.query.get('until')),
+    ...data.bounds(list, used, ctx.query.get('since'), ctx.query.get('until')),
     periodWarning: known ? null : `Unknown period '${period}'. Showing all history instead.`,
-    customSince: ctx.query.get('since') ?? '', customUntil: ctx.query.get('until') ?? data.config().customUntil,
-    periods: data.periods(), alsoCounted, truncated: false, commits: rows, activity,
+    customSince: ctx.query.get('since') ?? '', customUntil: ctx.query.get('until') ?? data.config(data.classOf(g)).customUntil,
+    periods: data.periods(data.classOf(g)), alsoCounted, truncated: false, commits: rows, activity,
   };
+});
+
+// ------------------------------------------------------------------------------------------- administrators: classes
+
+const CLASSES_FORBIDDEN = 'Only administrators can manage classes.';
+const archivedToday = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Sao_Paulo' });
+
+type MockClass = (typeof data.classes)[number];
+const classRow = (c: MockClass) => ({ ...c, groups: data.groups.filter((g) => g.classId === c.id && g.archivedOn === null).length });
+
+function classroom(ctx: Ctx, archived: boolean): MockClass {
+  const c = data.classes.find((x) => x.id === Number(ctx.params.id) && !!x.archivedOn === archived);
+  if (!c) throw new HttpError(404, 'not_found', 'Class not found.');
+  return c;
+}
+
+/** Same rules, in the same order, as ClassroomManagement. */
+function validatedClass(ctx: Ctx, editedId: number | null) {
+  const invalid = (message: string) => new HttpError(400, 'bad_request', message);
+  const name = str(ctx.body.name).slice(0, 255);
+  if (!name) throw invalid('The class name is required.');
+  if (data.classes.some((c) => c.id !== editedId && c.name.toLowerCase() === name.toLowerCase())) {
+    throw new HttpError(409, 'class_exists', 'There is already a class with this name.');
+  }
+  const typed = (Array.isArray(ctx.body.milestones) ? ctx.body.milestones : []) as Record<string, unknown>[];
+  let previousEnd = '';
+  const milestones = [1, 2, 3].map((number) => {
+    const m = typed.find((x) => x.number === number);
+    const [start, end] = [str(m?.start), str(m?.end)];
+    if (!start && !end) return { number, start: null, end: null };
+    if (!start || !end) throw invalid(`Milestone ${number}: enter both dates or none.`);
+    if ([start, end].some((d) => !/^\d{4}-\d\d-\d\d$/.test(d) || Number.isNaN(Date.parse(d)))) throw invalid(`Milestone ${number}: invalid date.`);
+    if (start > end) throw invalid(`Milestone ${number}: the start date must not be after the end date.`);
+    if (start <= previousEnd) throw invalid(`Milestone ${number} must start after the end of the previous milestone.`);
+    previousEnd = end;
+    return { number, start, end };
+  });
+  return { name, milestones };
+}
+
+route('GET', '/api/classes', (ctx) => {
+  requireAdmin(ctx, CLASSES_FORBIDDEN);
+  return { classes: [...data.classes].sort((a, b) => b.id - a.id).map(classRow) };
+});
+
+route('POST', '/api/classes', (ctx) => {
+  requireAdmin(ctx, CLASSES_FORBIDDEN);
+  const c: MockClass = { id: Math.max(...data.classes.map((x) => x.id)) + 1, archivedOn: null, ...validatedClass(ctx, null) };
+  data.classes.push(c);
+  return classRow(c);
+});
+
+route('PUT', '/api/classes/{id}', (ctx) => {
+  requireAdmin(ctx, CLASSES_FORBIDDEN);
+  const c = classroom(ctx, false);
+  return classRow(Object.assign(c, validatedClass(ctx, c.id)));
+});
+
+route('POST', '/api/classes/{id}/archive', (ctx) => {
+  requireAdmin(ctx, CLASSES_FORBIDDEN);
+  return classRow(Object.assign(classroom(ctx, false), { archivedOn: archivedToday() }));
+});
+
+route('POST', '/api/classes/{id}/restore', (ctx) => {
+  requireAdmin(ctx, CLASSES_FORBIDDEN);
+  return classRow(Object.assign(classroom(ctx, true), { archivedOn: null }));
 });
 
 // ------------------------------------------------------------------------------------------- administrators: groups
@@ -188,7 +262,7 @@ route('PUT', '/api/groups/{id}', (ctx) => {
 route('POST', '/api/groups/{id}/archive', (ctx) => {
   requireAdmin(ctx, 'Only administrators can manage groups.');
   const g = group(ctx);
-  g.archivedOn = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Sao_Paulo' });
+  g.archivedOn = archivedToday();
   return summary(g);
 });
 
@@ -196,6 +270,7 @@ route('POST', '/api/groups/{id}/restore', (ctx) => {
   requireAdmin(ctx, 'Only administrators can manage groups.');
   const g = group(ctx, true);
   if (!g.archivedOn) throw new HttpError(404, 'not_found', 'Group not found.');
+  if (data.classOf(g).archivedOn) throw new HttpError(409, 'class_archived', 'The class of this group is archived. Restore the class first.');
   g.archivedOn = null;
   return summary(g);
 });
@@ -278,8 +353,12 @@ route('DELETE', '/api/groups/{id}/aliases', (ctx) => {
 
 route('GET', '/api/grades', (ctx) => {
   requireAdmin(ctx, 'Only administrators can see class grades.');
+  const id = ctx.query.get('classId');
+  const c = id ? data.classes.find((x) => x.id === Number(id)) : data.currentClass();
+  if (!c) throw new HttpError(404, 'not_found', 'Class not found.');
   return {
-    groups: data.groups.filter((g) => g.archivedOn === null)
+    class: { id: c.id, name: c.name, archived: !!c.archivedOn },
+    groups: data.groups.filter((g) => g.archivedOn === null && g.classId === c.id)
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id - b.id)
       .map((g) => ({ id: g.id, name: g.name, students: g.members.map((m) => m.login).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())) })),
   };
@@ -287,7 +366,9 @@ route('GET', '/api/grades', (ctx) => {
 
 route('GET', '/api/grades/{id}', (ctx) => {
   requireAdmin(ctx, 'Only administrators can see class grades.');
-  return data.groupGrades(group(ctx));
+  const g = group(ctx, true);
+  if (g.archivedOn) throw new HttpError(404, 'not_found', 'Group not found.');
+  return data.groupGrades(g);
 });
 
 // ------------------------------------------------------------------------------------------- plumbing

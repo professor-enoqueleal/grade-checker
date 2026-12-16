@@ -4,7 +4,7 @@ import { useSession } from '@/composables/useSession';
 import { applyTheme, useTheme } from '@/composables/useTheme';
 
 /**
- * Same URLs as the JSP version (bookmarks and E2E tests keep working). CloudFront (a CloudFront Function) and the Vite
+ * Same URLs as the JSP version, plus /classes (bookmarks and E2E tests keep working). CloudFront (a CloudFront Function) and the Vite
  * dev server answer index.html for these paths; /api/* goes to the API Gateway.
  *
  * meta.title: key of the tab title (src/i18n, set by App.vue). meta.public: no session needed. meta.nav: link of the navbar marked as current.
@@ -13,7 +13,7 @@ declare module 'vue-router' {
   interface RouteMeta {
     title: string;
     public?: boolean;
-    nav?: 'groups' | 'grades';
+    nav?: 'classes' | 'groups' | 'grades';
   }
 }
 
@@ -25,6 +25,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/detail', name: 'group', component: () => import('@/views/GroupDetailView.vue'), meta: { title: 'titles.group' } },
   { path: '/contributions-detail', name: 'commits', component: () => import('@/views/CommitsView.vue'), meta: { title: 'titles.commits' } },
   { path: '/grades', name: 'grades', component: () => import('@/views/GradesView.vue'), meta: { title: 'titles.grades', nav: 'grades' } },
+  { path: '/classes', name: 'classes', component: () => import('@/views/ClassesView.vue'), meta: { title: 'titles.classes', nav: 'classes' } },
   { path: '/groups', name: 'groups', component: () => import('@/views/GroupsView.vue'), meta: { title: 'titles.groups', nav: 'groups' } },
   { path: '/group/members', name: 'members', component: () => import('@/views/GroupMembersView.vue'), meta: { title: 'titles.members' } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { title: 'titles.notFound' } },

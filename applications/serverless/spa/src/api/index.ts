@@ -1,6 +1,6 @@
 import { request } from './client';
 import type {
-  AppConfig, ArchivedGroupsResponse, CommitHistory, ContributionsReport, GradebookResponse, GroupDetail,
+  AppConfig, ArchivedGroupsResponse, ClassesResponse, ClassMilestone, Classroom, CommitHistory, ContributionsReport, GradebookResponse, GroupDetail,
   GroupGrades, GroupMembersResponse, GroupSummary, Me, Member,
 } from './types';
 
@@ -21,7 +21,7 @@ export const api = {
   gitHubSignInUrl: '/api/auth/github',
 
   // ------------------------------------------------------------ authenticated
-  config: () => request<AppConfig>('GET', '/config'),
+  config: (groupId: number) => request<AppConfig>('GET', '/config', { query: { groupId: String(groupId) } }),
   groups: () => request<GroupSummary[]>('GET', '/groups'),
   group: (id: number) => request<GroupDetail>('GET', `/groups/${id}`),
   contributions: (id: number, p: PeriodQuery) =>
@@ -30,11 +30,18 @@ export const api = {
     request<CommitHistory>('GET', `/groups/${id}/commits`, { query: { author, ...p } }),
 
   // ------------------------------------------------------------ administrators
+  classes: () => request<ClassesResponse>('GET', '/classes'),
+  createClass: (name: string, milestones: ClassMilestone[]) => request<Classroom>('POST', '/classes', { body: { name, milestones } }),
+  updateClass: (id: number, name: string, milestones: ClassMilestone[]) =>
+    request<Classroom>('PUT', `/classes/${id}`, { body: { name, milestones } }),
+  archiveClass: (id: number) => request<Classroom>('POST', `/classes/${id}/archive`),
+  restoreClass: (id: number) => request<Classroom>('POST', `/classes/${id}/restore`),
+
   archivedGroups: () => request<ArchivedGroupsResponse>('GET', '/groups/archived'),
-  createGroup: (name: string, repositoryUrl: string) =>
-    request<GroupSummary>('POST', '/groups', { body: { name, repositoryUrl } }),
-  updateGroup: (id: number, name: string, repositoryUrl: string) =>
-    request<GroupSummary>('PUT', `/groups/${id}`, { body: { name, repositoryUrl } }),
+  createGroup: (name: string, repositoryUrl: string, classId: number) =>
+    request<GroupSummary>('POST', '/groups', { body: { name, repositoryUrl, classId } }),
+  updateGroup: (id: number, name: string, repositoryUrl: string, classId: number) =>
+    request<GroupSummary>('PUT', `/groups/${id}`, { body: { name, repositoryUrl, classId } }),
   archiveGroup: (id: number) => request<GroupSummary>('POST', `/groups/${id}/archive`),
   restoreGroup: (id: number) => request<GroupSummary>('POST', `/groups/${id}/restore`),
 
@@ -52,6 +59,6 @@ export const api = {
   unlinkIdentity: (groupId: number, identityKey: string) =>
     request<void>('DELETE', `/groups/${groupId}/aliases`, { query: { identityKey } }),
 
-  gradebook: () => request<GradebookResponse>('GET', '/grades'),
+  gradebook: (classId: number) => request<GradebookResponse>('GET', '/grades', { query: { classId: String(classId) } }),
   groupGrades: (groupId: number) => request<GroupGrades>('GET', `/grades/${groupId}`),
 };

@@ -3,6 +3,7 @@ package br.com.gradechecker.lambda;
 import br.com.gradechecker.adapter.inbound.http.Request;
 import br.com.gradechecker.adapter.inbound.http.Router;
 import br.com.gradechecker.adapter.inbound.http.routes.AuthRoutes;
+import br.com.gradechecker.adapter.inbound.http.routes.ClassroomRoutes;
 import br.com.gradechecker.adapter.inbound.http.routes.GradebookRoutes;
 import br.com.gradechecker.adapter.inbound.http.routes.GroupRoutes;
 import br.com.gradechecker.adapter.inbound.http.routes.ReportRoutes;
@@ -37,9 +38,10 @@ public class ApplicationHandler implements RequestHandler<APIGatewayV2HTTPEvent,
     public static Router routes(AppContext ctx) {
         Router r = new Router(request -> AuthRoutes.sessionOf(ctx.sessions, request));
         new AuthRoutes(ctx.sessions, ctx.gitHubOAuth).register(r);
-        new GroupRoutes(ctx.groups, ctx.membership, ctx.identityLinking, ctx.periods.getZone()).register(r);
-        new ReportRoutes(ctx.contributions, ctx.commitHistory, ctx.periods, ctx.grading).register(r);
-        new GradebookRoutes(ctx.classGrades).register(r);
+        new GroupRoutes(ctx.groups, ctx.membership, ctx.identityLinking, ctx.zone).register(r);
+        new ReportRoutes(ctx.contributions, ctx.commitHistory, ctx.groups, ctx.classes, ctx.grading).register(r);
+        new ClassroomRoutes(ctx.classes, ctx.groups).register(r);
+        new GradebookRoutes(ctx.classGrades, ctx.classes).register(r);
         return r;
     }
 

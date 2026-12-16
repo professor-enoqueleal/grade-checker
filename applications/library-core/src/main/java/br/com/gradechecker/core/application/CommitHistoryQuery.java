@@ -13,6 +13,7 @@ import br.com.gradechecker.core.history.RepositoryHistory;
 import br.com.gradechecker.core.period.PeriodResolver;
 import br.com.gradechecker.core.period.PeriodResolver.ResolvedPeriod;
 import br.com.gradechecker.core.port.GitHubGateway;
+import br.com.gradechecker.core.port.GroupPeriods;
 import br.com.gradechecker.core.port.IdentityAliasRepository;
 
 import java.time.Instant;
@@ -41,9 +42,11 @@ public class CommitHistoryQuery {
         private final List<String> alsoCounted;
         private final boolean truncated;
         private final CommitActivity activity;
+        private final PeriodResolver periods;
 
-        History(String author, ResolvedPeriod period, String periodWarning, List<AttributedCommit> commits,
+        History(PeriodResolver periods, String author, ResolvedPeriod period, String periodWarning, List<AttributedCommit> commits,
                 List<String> alsoCounted, boolean truncated, CommitActivity activity) {
+            this.periods = periods;
             this.author = author;
             this.period = period;
             this.periodWarning = periodWarning;
@@ -53,6 +56,8 @@ public class CommitHistoryQuery {
             this.activity = activity;
         }
 
+        /** Periods of the group, to list them and to format the dates. */
+        public PeriodResolver getPeriods() { return periods; }
         public String getAuthor() { return author; }
         /** The period shown (All when the asked one was invalid). */
         public ResolvedPeriod getPeriod() { return period; }
@@ -83,16 +88,21 @@ public class CommitHistoryQuery {
     private final GroupManagement groups;
     private final IdentityAliasRepository aliases;
     private final GitHubGateway gitHub;
-    private final PeriodResolver periods;
-    private final ContributionAnalyzer analyzer;
+    private final GroupPeriods groupPeriods;
+    private final GradingConfig grading;
 
     public CommitHistoryQuery(GroupManagement groups, IdentityAliasRepository aliases, GitHubGateway gitHub,
                               PeriodResolver periods, GradingConfig grading) {
+        this(groups, aliases, gitHub, GroupPeriods.always(periods), grading);
+    }
+
+    public CommitHistoryQuery(GroupManagement groups, IdentityAliasRepository aliases, GitHubGateway gitHub,
+                              GroupPeriods groupPeriods, GradingConfig grading) {
         this.groups = groups;
         this.aliases = aliases;
         this.gitHub = gitHub;
-        this.periods = periods;
-        this.analyzer = new ContributionAnalyzer(grading, periods.getZone());
+        this.groupPeriods = groupPeriods;
+        this.grading = grading;
     }
 
     /** @throws br.com.gradechecker.core.github.GitHubApiException when GitHub cannot be read */
@@ -100,12 +110,13 @@ public class CommitHistoryQuery {
         if (author == null) throw DomainException.invalid("bad_request", AUTHOR_REQUIRED);
         Group group = groups.activeGroup(groupId);
 
-        ShownPeriod shown = period(period, since, until);
+        PeriodResolver periods = groupPeriods.of(group);
+        ShownPeriod shown = period(periods, period, since, until);
         ResolvedPeriod resolved = shown.getPeriod();
 
         RepositoryHistory read = gitHub.getHistory(new HistoryRequest(group.getOwner(), group.getRepository(),
                 resolved.getSinceIso(), resolved.getUntilIso(), accessToken));
-        AttributedHistory history = analyzer.attribute(read, aliases.findByGroupId(group.getId()));
+        AttributedHistory history = new ContributionAnalyzer(grading, periods.getZone()).attribute(read, aliases.findByGroupId(group.getId()));
 
         List<AttributedCommit> counted = new ArrayList<>();
         List<Instant> dates = new ArrayList<>();          // same commits as the table, for the frequency chart
@@ -123,11 +134,18 @@ public class CommitHistoryQuery {
         alsoCounted.forEach((identity, manual) -> labels.add(manual ? identity + " (manual)" : identity));
 
         CommitActivity activity = CommitActivity.of(dates, resolved.getSince(), resolved.getUntil(), periods.getMilestones(), periods.getClock());
-        return new History(author, resolved, shown.getWarning(), counted, labels, history.isTruncated(), activity);
+        return new History(periods, author, resolved, shown.getWarning(), counted, labels, history.isTruncated(), activity);
     }
 
-    /** The period of the page: an invalid one shows all the history, with a warning. */
+    /**
+     * The period of the page: an invalid one shows all the history, with a warning. Only for an application without
+     * classes, where the periods do not depend on the group.
+     */
     public ShownPeriod period(String period, String since, String until) {
+        return period(groupPeriods.of(null), period, since, until);
+    }
+
+    private static ShownPeriod period(PeriodResolver periods, String period, String since, String until) {
         ResolvedPeriod resolved = periods.resolve(period, since, until);
         if (resolved.getError() == null) return new ShownPeriod(resolved, null);
         return new ShownPeriod(periods.all(), resolved.getError() + " Showing all history instead.");

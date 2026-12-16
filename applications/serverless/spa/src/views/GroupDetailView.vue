@@ -28,10 +28,10 @@ import { gradeColumns, gradingNotice, MILESTONE_KEYS, milestoneHeader } from '@/
 const route = useRoute();
 const { t } = useI18n();
 const { session } = useSession();
-const { config, load: loadConfig } = useConfig();
 const isAdmin = computed(() => session.me?.isAdmin === true);
 
 const groupId = Number(route.query.id);
+const { config, load: loadConfig } = useConfig(groupId);
 const detail = shallowRef<GroupDetail | null>(null);
 // messages are computed on render, so they follow a change of language
 const pageError = ref<(() => string) | null>(null);
@@ -220,6 +220,12 @@ onMounted(async () => {
             <label for="groupName" class="col-sm-3 col-form-label">{{ t('detail.groupName') }}</label>
             <div class="col-sm-9">
               <input type="text" readonly class="form-control-plaintext" id="groupName" :value="detail.group.name">
+            </div>
+          </div>
+          <div class="mb-2 row">
+            <label for="groupClass" class="col-sm-3 col-form-label">{{ t('detail.class') }}</label>
+            <div class="col-sm-9">
+              <input type="text" readonly class="form-control-plaintext" id="groupClass" :value="detail.group.className">
             </div>
           </div>
           <div class="mb-2 row">

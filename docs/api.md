@@ -1,6 +1,8 @@
 # API
 
-As rotas abaixo são usadas pelas telas. As rotas de administrador exigem uma sessão de administrador (veja [Administradores](configuracao.md#administradores)) e o header `X-Requested-With: XMLHttpRequest`; para os outros usuários, respondem 403.
+As rotas abaixo são as da versão Jetty; as da versão serverless (inclusive as de turmas, `/api/classes`) estão em [`applications/serverless/spa/README.md`](../applications/serverless/spa/README.md#contrato-da-api).
+
+As rotas são usadas pelas telas. As rotas de administrador exigem uma sessão de administrador (veja [Administradores](configuracao.md#administradores)) e o header `X-Requested-With: XMLHttpRequest`; para os outros usuários, respondem 403.
 
 ## Dashboard de contribuições
 

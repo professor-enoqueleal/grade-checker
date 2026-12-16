@@ -4,7 +4,7 @@ import type { GradingExplanation } from '@/api/types';
 
 /**
  * "How grades are calculated" / "Como as notas são calculadas", for every user, in the user's language; every number
- * comes from grading.properties / milestones.properties, formatted by the backend (openspec capabilities
+ * comes from grading.properties / the milestones of the class, formatted by the backend (openspec capabilities
  * milestone-grading and serverless-i18n).
  */
 defineProps<{ gx: GradingExplanation }>();
@@ -19,7 +19,9 @@ const { t, locale } = useI18n();
 
       <h6>{{ t('gx.milestones') }}</h6>
       <ul id="grading-explanation-milestones">
-        <li v-for="(m, i) in gx.milestones" :key="i">{{ t('gx.milestone', { label: t('period.milestone', { n: i + 1 }), start: m.start, end: m.end }) }}</li>
+        <li v-for="(m, i) in gx.milestones" :key="i">{{ m.start && m.end
+          ? t('gx.milestone', { label: t('period.milestone', { n: i + 1 }), start: m.start, end: m.end })
+          : t('gx.milestoneNotConfigured', { label: t('period.milestone', { n: i + 1 }) }) }}</li>
       </ul>
       <p>{{ t('gx.points', { max: gx.maxPoints, total: gx.totalPoints }) }}</p>
 

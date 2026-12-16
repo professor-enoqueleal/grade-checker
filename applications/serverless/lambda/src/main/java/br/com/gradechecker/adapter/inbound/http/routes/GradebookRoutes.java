@@ -5,10 +5,12 @@ import br.com.gradechecker.adapter.inbound.http.Maps;
 import br.com.gradechecker.adapter.inbound.http.Response;
 import br.com.gradechecker.adapter.inbound.http.Router;
 import br.com.gradechecker.core.application.ClassGradesQuery;
+import br.com.gradechecker.core.application.ClassroomManagement;
 import br.com.gradechecker.core.application.MilestoneGrades;
 import br.com.gradechecker.core.application.MilestoneGrades.StudentGrades;
 import br.com.gradechecker.core.error.DomainException;
 import br.com.gradechecker.core.github.GitHubApiException;
+import br.com.gradechecker.core.group.Classroom;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -20,8 +22,8 @@ import java.util.Map;
 import static br.com.gradechecker.adapter.inbound.http.Router.Access.admin;
 
 /**
- * Class grades (capability serverless-gradebook-api), administrators only: the groups and their students (no GitHub call), and
- * the grades of one group (use case ClassGradesQuery of grade-checker-core). The CSV is made by the SPA.
+ * Class grades (capability serverless-gradebook-api), administrators only: the groups of a class, active or archived, and
+ * their students (no GitHub call), and the grades of one group (use case ClassGradesQuery of grade-checker-core). The CSV is made by the SPA.
  */
 public final class GradebookRoutes {
 
@@ -30,8 +32,10 @@ public final class GradebookRoutes {
     private static final Logger logger = LogManager.getLogger(GradebookRoutes.class);
 
     private final ClassGradesQuery classGrades;
+    private final ClassroomManagement classes;
 
-    public GradebookRoutes(ClassGradesQuery classGrades) {
+    public GradebookRoutes(ClassGradesQuery classGrades, ClassroomManagement classes) {
+        this.classes = classes;
         this.classGrades = classGrades;
     }
 
@@ -41,12 +45,16 @@ public final class GradebookRoutes {
                 .get("/api/grades/{id}", gradesAdmin, this::groupGrades);
     }
 
+    /** Groups of the class of ?classId= or, without it, of the default class. */
     private Response groups(Call call) {
+        String classId = call.request().query("classId");
+        Classroom classroom = classId == null ? classes.current() : classes.get(ReportRoutes.number(classId));
         List<Object> rows = new ArrayList<>();
-        for (ClassGradesQuery.GroupStudents g : classGrades.groups()) {
+        for (ClassGradesQuery.GroupStudents g : classGrades.groups(classroom.getId())) {
             rows.add(Maps.of("id", g.getGroup().getId(), "name", g.getGroup().getName(), "students", g.getStudents()));
         }
-        return Response.ok(Maps.of("groups", rows));
+        return Response.ok(Maps.of("class", Maps.of("id", classroom.getId(), "name", classroom.getName(),
+                "archived", classroom.isArchived()), "groups", rows));
     }
 
     private Response groupGrades(Call call) {

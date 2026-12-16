@@ -73,23 +73,20 @@ public final class MilestoneGrades {
 
     private final GitHubGateway gitHub;
     private final IdentityAliasRepository aliases;
-    private final PeriodResolver periods;
     private final GradingConfig grading;
-    private final ContributionAnalyzer analyzer;
 
-    MilestoneGrades(GitHubGateway gitHub, IdentityAliasRepository aliases, PeriodResolver periods, GradingConfig grading) {
+    MilestoneGrades(GitHubGateway gitHub, IdentityAliasRepository aliases, GradingConfig grading) {
         this.gitHub = gitHub;
         this.aliases = aliases;
-        this.periods = periods;
         this.grading = grading;
-        this.analyzer = new ContributionAnalyzer(grading, periods.getZone());
     }
 
     /**
+     * @param periods  milestones of the group
      * @param students GitHub logins of the members (bots and excluded logins are removed by the calculator)
      * @throws br.com.gradechecker.core.github.GitHubApiException when the history cannot be read
      */
-    GroupGrades grades(Group group, Collection<String> students, String accessToken) {
+    GroupGrades grades(PeriodResolver periods, Group group, Collection<String> students, String accessToken) {
 
         GradeCalculator calculator = new GradeCalculator(grading);
         Map<String, Map<String, Double>> byLogin = new LinkedHashMap<>(); // lower-case login -> milestone -> grade
@@ -103,7 +100,7 @@ public final class MilestoneGrades {
             ResolvedPeriod milestone = periods.resolve(key, null, null);
             if (milestone.getError() == null) started.put(key, milestone);
         }
-        Map<String, ContributionsReport> reports = reports(started, group, accessToken);
+        Map<String, ContributionsReport> reports = reports(new ContributionAnalyzer(grading, periods.getZone()), started, group, accessToken);
 
         for (Map.Entry<String, ResolvedPeriod> entry : started.entrySet()) {
             String key = entry.getKey();
@@ -139,7 +136,8 @@ public final class MilestoneGrades {
      * that history is truncated (commit limit), each milestone is read on its own, so the result is always the same as
      * the per-milestone reads.
      */
-    private Map<String, ContributionsReport> reports(Map<String, ResolvedPeriod> started, Group group, String accessToken) {
+    private Map<String, ContributionsReport> reports(ContributionAnalyzer analyzer, Map<String, ResolvedPeriod> started, Group group,
+                                                     String accessToken) {
         Map<String, ContributionsReport> reports = new LinkedHashMap<>();
         if (started.isEmpty()) return reports;
         Map<String, String> groupAliases = aliases.findByGroupId(group.getId());

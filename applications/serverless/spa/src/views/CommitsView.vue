@@ -20,10 +20,10 @@ import { periodText } from '@/i18n/periods';
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
-const { config, load: loadConfig } = useConfig();
 
 const q = (name: string) => (typeof route.query[name] === 'string' ? (route.query[name] as string) : '');
 const groupId = Number(q('groupId'));
+const { config, load: loadConfig } = useConfig(groupId);
 const author = q('author');
 const query: PeriodQuery = { period: q('period') || 'all', since: q('date-since') || undefined, until: q('date-until') || undefined };
 

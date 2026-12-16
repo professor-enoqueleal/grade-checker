@@ -5,9 +5,11 @@ import br.com.gradechecker.adapter.inbound.http.Maps;
 import br.com.gradechecker.adapter.inbound.http.Request;
 import br.com.gradechecker.adapter.inbound.http.Response;
 import br.com.gradechecker.adapter.inbound.http.Router;
+import br.com.gradechecker.core.application.ClassroomManagement;
 import br.com.gradechecker.core.application.CommitHistoryQuery;
 import br.com.gradechecker.core.application.ContributionsQuery;
 import br.com.gradechecker.core.application.ContributionsQuery.GradeKind;
+import br.com.gradechecker.core.application.GroupManagement;
 import br.com.gradechecker.core.attribution.AttributedCommit;
 import br.com.gradechecker.core.attribution.AttributionSource;
 import br.com.gradechecker.core.grading.GradeCalculator.StudentGrade;
@@ -38,13 +40,16 @@ public final class ReportRoutes {
 
     private final ContributionsQuery contributions;
     private final CommitHistoryQuery history;
-    private final PeriodResolver periods;
+    private final GroupManagement groups;
+    private final ClassroomManagement classes;
     private final GradingConfig grading;
 
-    public ReportRoutes(ContributionsQuery contributions, CommitHistoryQuery history, PeriodResolver periods, GradingConfig grading) {
+    public ReportRoutes(ContributionsQuery contributions, CommitHistoryQuery history, GroupManagement groups,
+                        ClassroomManagement classes, GradingConfig grading) {
         this.contributions = contributions;
         this.history = history;
-        this.periods = periods;
+        this.groups = groups;
+        this.classes = classes;
         this.grading = grading;
     }
 
@@ -54,10 +59,10 @@ public final class ReportRoutes {
                 .get("/api/groups/{id}/commits", USER, this::commits);
     }
 
-    private List<Object> periodOptions(String selected) {
+    private static List<Object> periodOptions(PeriodResolver periods, String selected) {
         List<Object> options = new ArrayList<>();
         for (PeriodResolver.PeriodOption o : periods.options(selected)) {
-            Milestones.Milestone m = milestone(o.getKey());
+            Milestones.Milestone m = milestone(periods, o.getKey());
             boolean dated = m != null && m.isConfigured();
             options.add(Maps.of("key", o.getKey(), "label", o.getLabel(), "enabled", o.isEnabled(), "hint", o.getHint(),
                     "start", dated ? m.getStartDate().toString() : null, "end", dated ? m.getEndDate().toString() : null));
@@ -65,7 +70,7 @@ public final class ReportRoutes {
         return options;
     }
 
-    private Milestones.Milestone milestone(String key) {
+    private static Milestones.Milestone milestone(PeriodResolver periods, String key) {
         for (Milestones.Milestone m : periods.getMilestones().getAll()) {
             if (m.getKey().equals(key)) return m;
         }
@@ -73,12 +78,12 @@ public final class ReportRoutes {
     }
 
     /** Start of the period as local date-time in the milestone zone (yyyy-MM-ddTHH:mm); null for All. The SPA formats it. */
-    private String local(Instant instant) {
+    private static String local(PeriodResolver periods, Instant instant) {
         return instant == null ? null : periods.toInputValue(instant);
     }
 
     /** Commit date (ISO from GitHub) as local date-time in the milestone zone; null when unparseable. */
-    private String localDateTime(String iso) {
+    private static String localDateTime(PeriodResolver periods, String iso) {
         if (iso == null || iso.trim().isEmpty()) return null;
         try {
             return periods.toInputValue(OffsetDateTime.parse(iso).toInstant());
@@ -89,11 +94,22 @@ public final class ReportRoutes {
 
     // ------------------------------------------------------------------------------------------- config
 
+    /** Milestones of the class of ?groupId= or, without it, of the default class. */
     private Response config(Call call) {
+        String groupId = call.request().query("groupId");
+        PeriodResolver periods = groupId == null ? classes.periods(classes.current()) : classes.of(groups.activeGroup(number(groupId)));
         return Response.ok(Maps.of(
-                "periods", periodOptions(null),
+                "periods", periodOptions(periods, null),
                 "customUntil", periods.toInputValue(periods.all().getUntil()),
                 "gradingExplanation", GradingExplanation.of(grading, periods.getMilestones())));
+    }
+
+    static long number(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return 0;                                          // no group has it: "Group not found."
+        }
     }
 
     // ------------------------------------------------------------------------------------------- contributions report
@@ -102,6 +118,7 @@ public final class ReportRoutes {
         Request request = call.request();
         ContributionsQuery.Report report = contributions.report(GroupRoutes.id(call), request.query("period"),
                 request.query("since"), request.query("until"), call.token());
+        PeriodResolver periods = report.getPeriods();
         ContributionsQuery.Grading grades = report.getGrading();
 
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -126,8 +143,8 @@ public final class ReportRoutes {
         return Response.ok(Maps.of(
                 "period", report.getPeriod().getKey(),
                 "periodText", report.getPeriodText(),
-                "since", local(report.getPeriod().getSince()),
-                "until", local(report.getPeriod().getUntil()),
+                "since", local(periods, report.getPeriod().getSince()),
+                "until", local(periods, report.getPeriod().getUntil()),
                 "totalCommits", report.getTotalCommits(),
                 "truncated", report.isTruncated(),
                 "grading", grading(grades),
@@ -161,28 +178,29 @@ public final class ReportRoutes {
         long id = author == null ? 0 : GroupRoutes.id(call);              // the missing author is reported first
         CommitHistoryQuery.History h = history.history(id, author, request.query("period"), request.query("since"),
                 request.query("until"), call.token());
+        PeriodResolver periods = h.getPeriods();
         ResolvedPeriod period = h.getPeriod();
 
         List<Object> rows = new ArrayList<>();
-        for (AttributedCommit commit : h.getCommits()) rows.add(row(commit));
+        for (AttributedCommit commit : h.getCommits()) rows.add(row(periods, commit));
 
         return Response.ok(Maps.of(
                 "author", h.getAuthor(),
                 "period", period.getKey(),
                 "periodText", periods.describe(period),
-                "since", local(period.getSince()),
-                "until", local(period.getUntil()),
+                "since", local(periods, period.getSince()),
+                "until", local(periods, period.getUntil()),
                 "periodWarning", h.getPeriodWarning(),
                 "customSince", periods.toInputValue(period.getSince()),
                 "customUntil", periods.toInputValue(period.getUntil()),
-                "periods", periodOptions(period.getKey()),
+                "periods", periodOptions(periods, period.getKey()),
                 "alsoCounted", h.getAlsoCounted(),
                 "truncated", h.isTruncated(),
                 "commits", rows,
                 "activity", h.getActivity() == null ? null : activity(h.getActivity())));
     }
 
-    private Map<String, Object> row(AttributedCommit attributed) {
+    private static Map<String, Object> row(PeriodResolver periods, AttributedCommit attributed) {
         HistoryCommit commit = attributed.getCommit();
         boolean manual = attributed.getSource() == AttributionSource.MANUAL;
         String date = commit.getCommittedDate() == null ? "" : periods.formatDateTime(commit.getCommittedDate());
@@ -191,7 +209,7 @@ public final class ReportRoutes {
         CommitRow row = new CommitRow(date, commit.getMessage() == null ? "" : commit.getMessage(), commit.getOid(), url, identity, manual);
         return Maps.of("day", row.getDay(), "time", row.getTime(), "message", row.getMessage(), "sha", row.getSha(),
                 "url", row.getUrl(), "identity", row.getIdentity(), "manual", manual,
-                "date", localDateTime(commit.getCommittedDate()));
+                "date", localDateTime(periods, commit.getCommittedDate()));
     }
 
     private static Map<String, Object> activity(CommitActivity a) {

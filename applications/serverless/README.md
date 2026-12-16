@@ -274,6 +274,12 @@ A API fica simulada em memória:
 - o token `student` entra como aluno;
 - o token `bad` é recusado.
 
+## Turmas e troca de semestre
+
+Cada turma tem as datas dos três marcos e os seus grupos. O administrador cuida delas em **Gerenciar turmas** (`/classes`), sem deploy. O passo a passo está em [`docs/configuracao.md`](../../docs/configuracao.md#trocar-de-semestre-na-versão-serverless).
+
+O `milestones.properties` da Lambda só dá o nome e as datas da **primeira** turma, criada na primeira leitura; os grupos cadastrados antes de existirem turmas pertencem a ela. Depois disso, mudar o arquivo não muda nada: as datas são as da tela. O fuso (`milestone.timezone`) continua vindo do arquivo e vale para todas as turmas.
+
 ## Testes
 
 | Onde | Comando | Precisa de |

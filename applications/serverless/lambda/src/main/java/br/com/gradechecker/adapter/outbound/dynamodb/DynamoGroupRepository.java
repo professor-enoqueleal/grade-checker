@@ -1,7 +1,9 @@
 package br.com.gradechecker.adapter.outbound.dynamodb;
 
+import br.com.gradechecker.core.group.Classroom;
 import br.com.gradechecker.core.group.Group;
 import br.com.gradechecker.core.group.RepositoryUrl;
+import br.com.gradechecker.core.port.ClassroomRepository;
 import br.com.gradechecker.core.port.GroupRepository;
 import br.com.gradechecker.core.port.RepositoryTakenException;
 
@@ -31,19 +33,23 @@ import static br.com.gradechecker.adapter.outbound.dynamodb.DynamoClient.s;
 /**
  * Groups in the data table (capability serverless-dynamodb-data):
  * <ul>
- *   <li>{@code GROUPS / GROUP#0000000003}: the group (id, name, repository, owner, private, archivedAt, memberCount);</li>
+ *   <li>{@code GROUPS / GROUP#0000000003}: the group (id, name, repository, owner, private, classId, archivedAt, memberCount); without
+ *   classId it belongs to the first class;</li>
  *   <li>{@code REPO#<normalized url> / REPO}: groupId, so a repository belongs to one group (active or archived);</li>
  *   <li>{@code COUNTER / GROUP}: next group id.</li>
  * </ul>
+ * A group is active when neither the group nor its class is archived.
  */
 public class DynamoGroupRepository implements GroupRepository {
 
     static final String GROUPS = "GROUPS";
 
     private final DynamoClient dynamo;
+    private final ClassroomRepository classes;
 
-    public DynamoGroupRepository(DynamoClient dynamo) {
+    public DynamoGroupRepository(DynamoClient dynamo, ClassroomRepository classes) {
         this.dynamo = dynamo;
+        this.classes = classes;
     }
 
     static String groupSk(long id) { return String.format("GROUP#%010d", id); }
@@ -74,16 +80,49 @@ public class DynamoGroupRepository implements GroupRepository {
         return groups;
     }
 
+    @Override
     public List<Group> findActive() {
+        Map<Long, Classroom> byId = classesById();
         List<Group> active = new ArrayList<>();
-        for (Group g : findAll()) if (!g.isArchived()) active.add(g);
+        for (Group g : findAll()) {
+            Classroom c = byId.get(g.getClassId());
+            if (!g.isArchived() && c != null && !c.isArchived()) active.add(named(g, c));
+        }
         return active;
     }
 
+    /** Groups archived one by one, of any class. */
+    @Override
     public List<Group> findArchived() {
+        Map<Long, Classroom> byId = classesById();
         List<Group> archived = new ArrayList<>();
-        for (Group g : findAll()) if (g.isArchived()) archived.add(g);
+        for (Group g : findAll()) if (g.isArchived()) archived.add(named(g, byId.get(g.getClassId())));
         return archived;
+    }
+
+    @Override
+    public List<Group> findByClassId(long classId) {
+        List<Group> found = new ArrayList<>();
+        for (Group g : findAll()) if (!g.isArchived() && g.getClassId() == classId) found.add(g);
+        return found;
+    }
+
+    @Override
+    public Map<Long, Integer> countByClassId() {
+        Map<Long, Integer> count = new HashMap<>();
+        for (Group g : findAll()) if (!g.isArchived()) count.merge(g.getClassId(), 1, Integer::sum);
+        return count;
+    }
+
+    private Map<Long, Classroom> classesById() {
+        Map<Long, Classroom> byId = new HashMap<>();
+        for (Classroom c : classes.findAll()) byId.put(c.getId(), c);
+        return byId;
+    }
+
+    private static Group named(Group group, Classroom classroom) {
+        if (classroom != null) group.setClassName(classroom.getName());
+        return group;
     }
 
     /** The group, active or archived; null when missing. */
@@ -93,8 +132,18 @@ public class DynamoGroupRepository implements GroupRepository {
         return item == null || item.isEmpty() ? null : toGroup(item);
     }
 
-    /** The group when it exists and is active; null otherwise. */
+    /** The group when it exists and neither it nor its class is archived; null otherwise. */
+    @Override
     public Group findActive(long id) {
+        Group group = findGraded(id);
+        if (group == null) return null;
+        Classroom classroom = classes.find(group.getClassId());
+        return classroom == null || classroom.isArchived() ? null : named(group, classroom);
+    }
+
+    /** The group when it exists and was not archived itself; null otherwise. */
+    @Override
+    public Group findGraded(long id) {
         Group group = find(id);
         return group == null || group.isArchived() ? null : group;
     }
@@ -124,6 +173,7 @@ public class DynamoGroupRepository implements GroupRepository {
         item.put("repository", s(group.getRepository()));
         item.put("private", bool(group.isRepositoryPrivate()));
         item.put("memberCount", n(0));
+        item.put("classId", n(classId(group)));
 
         Map<String, AttributeValue> repo = repoKey(group.getRepositoryUrl());
         repo.put("groupId", n(id));
@@ -161,8 +211,9 @@ public class DynamoGroupRepository implements GroupRepository {
         values.put(":owner", s(group.getOwner()));
         values.put(":repo", s(group.getRepository()));
         values.put(":private", bool(group.isRepositoryPrivate()));
+        values.put(":class", n(classId(group)));
         items.add(TransactWriteItem.builder().update(Update.builder().tableName(dynamo.dataTable()).key(groupKey(group.getId()))
-                .updateExpression("SET #name = :name, repositoryUrl = :url, #owner = :owner, #repository = :repo, #private = :private")
+                .updateExpression("SET #name = :name, repositoryUrl = :url, #owner = :owner, #repository = :repo, #private = :private, classId = :class")
                 .conditionExpression("attribute_exists(PK) AND attribute_not_exists(archivedAt)")
                 .expressionAttributeNames(Map.of("#name", "name", "#owner", "owner", "#repository", "repository", "#private", "private"))
                 .expressionAttributeValues(values).build()).build());
@@ -224,11 +275,16 @@ public class DynamoGroupRepository implements GroupRepository {
         return DynamoClient.num(updated, "value", 1);
     }
 
+    private static long classId(Group group) {
+        return group.getClassId() > 0 ? group.getClassId() : DynamoClassroomRepository.INITIAL_ID;
+    }
+
     static Group toGroup(Map<String, AttributeValue> item) {
         Group group = new Group(DynamoClient.num(item, "id", 0), DynamoClient.str(item, "name"), DynamoClient.str(item, "repositoryUrl"),
                 DynamoClient.str(item, "owner"), DynamoClient.str(item, "repository"));
         group.setRepositoryPrivate(DynamoClient.flag(item, "private"));
         group.setMemberCount((int) DynamoClient.num(item, "memberCount", 0));
+        group.setClassId(DynamoClient.num(item, "classId", DynamoClassroomRepository.INITIAL_ID));
         long archivedAt = DynamoClient.num(item, "archivedAt", -1);
         if (archivedAt >= 0) group.setArchivedAt(Instant.ofEpochSecond(archivedAt));
         return group;

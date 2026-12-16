@@ -109,4 +109,16 @@ public class GradingExplanationTest {
         assertEquals(String.format(new java.util.Locale("pt", "BR"), "%.2f", lowGrade), e.getExampleLowGrade());
         assertEquals(String.format(new java.util.Locale("pt", "BR"), "%.2f", fullGrade), e.getExampleFullGrade());
     }
+
+    @Test
+    public void aMilestoneWithoutDatesKeepsItsLine() {
+        Properties p = new Properties();
+        p.setProperty("milestone.1.start", "2027-02-10");
+        p.setProperty("milestone.1.end", "2027-03-31");
+        List<GradingExplanation.MilestoneRow> rows = GradingExplanation.of(grading(), Milestones.of(p)).getMilestones();
+        assertEquals(3, rows.size());
+        assertEquals("10/02/2027", rows.get(0).getStart());
+        assertNull(rows.get(1).getStart());
+        assertNull(rows.get(1).getEnd());
+    }
 }

@@ -19,7 +19,7 @@
         <aws.lambda.core.version>1.2.3</aws.lambda.core.version>
         <aws.lambda.events.version>3.11.6</aws.lambda.events.version>
         <aws.sdk.version>2.25.70</aws.sdk.version>
-        <grade-checker-core.version>1.0.0</grade-checker-core.version>
+        <grade-checker-core.version>1.1.0</grade-checker-core.version>
         <gson.version>2.10</gson.version>
         <caffeine.version>3.1.6</caffeine.version>
         <log4j.version>2.23.1</log4j.version>

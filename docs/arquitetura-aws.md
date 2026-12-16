@@ -22,7 +22,7 @@ flowchart LR
     s3[("S3<br/>SPA Vue (privado, OAC)")]
     apigw["API Gateway HTTP API<br/>/api/{proxy+}, 20 req/s"]
     lambda["Lambda Java 21 arm64<br/>alias live + SnapStart"]
-    data[("DynamoDB DataTable<br/>grupos, membros, repositórios")]
+    data[("DynamoDB DataTable<br/>turmas, grupos, membros, repositórios")]
     eph[("DynamoDB EphemeralTable<br/>sessões, state do OAuth, cache<br/>TTL em expiresAt")]
     ssm[["SSM Parameter Store<br/>client secret (SecureString)"]]
     logs["CloudWatch Logs<br/>14 dias"]
@@ -52,7 +52,7 @@ flowchart LR
 | `HttpApi` | API Gateway (HTTP API) | Rota `ANY /api/{proxy+}` para a Lambda, com limite de 20 requisições por segundo (rajada de 40). |
 | `ApiFunction` | Lambda | API inteira em Java 21 (arm64, 1024 MB, 29 s). O API Gateway chama o alias `live`; cada versão publicada ganha um snapshot do SnapStart, que encurta a partida a frio. |
 | `ApiFunctionLogGroup` | CloudWatch Logs | Logs da função, guardados por 14 dias. |
-| `DataTable` | DynamoDB (sob demanda) | Dados permanentes, numa tabela única (`PK`/`SK`): grupos (`GROUP#`), membros (`MEMBER#`), repositórios (`REPO#`) e apelidos de autor (`ALIAS#`). Tem recuperação para um ponto no tempo (PITR). |
+| `DataTable` | DynamoDB (sob demanda) | Dados permanentes, numa tabela única (`PK`/`SK`): turmas (`CLASS#`), grupos (`GROUP#`), membros (`MEMBER#`), repositórios (`REPO#`) e apelidos de autor (`ALIAS#`). Tem recuperação para um ponto no tempo (PITR). |
 | `EphemeralTable` | DynamoDB (sob demanda) | Dados de vida curta, apagados pelo TTL do DynamoDB em `expiresAt`: sessões (`SESSION#`), `state` do login OAuth (`STATE#`) e o segundo nível do cache dos relatórios (`CACHE#`). |
 | Parâmetro do SSM | SSM Parameter Store | O client secret do GitHub App (`/grade-checker/github-client-secret`), criado à mão uma vez e fora da stack. A função só tem permissão de ler esse parâmetro. |
 | Certificado | ACM | Certificado curinga `*.enoque.dev` (com `enoque.dev`), pedido uma vez, fora da stack, com validação por DNS no Cloudflare e compartilhado com outros subdomínios. A stack recebe o ARN pelo parâmetro `CertificateArn`. |

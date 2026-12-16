@@ -23,6 +23,7 @@ test.describe('Navigation bar', () => {
       [`/group/members?id=${groupId}`, null],
       ['/grades', 'class-grades-link'],
       ['/groups', 'manage-groups-link'],
+      ['/classes', 'manage-classes-link'],
     ];
 
     for (const [url, active] of pages) {
@@ -38,10 +39,11 @@ test.describe('Navigation bar', () => {
       await expect(navbar.locator('.nav-link', { hasText: /^Home$/ })).toHaveCount(0);
 
       // administrator links only for the administrator; current page marked
+      await expect(navbar.locator('#manage-classes-link')).toHaveCount(admin ? 1 : 0);
       await expect(navbar.locator('#manage-groups-link')).toHaveCount(admin ? 1 : 0);
       await expect(navbar.locator('#class-grades-link')).toHaveCount(admin ? 1 : 0);
       if (admin) {
-        for (const id of ['manage-groups-link', 'class-grades-link']) {
+        for (const id of ['manage-classes-link', 'manage-groups-link', 'class-grades-link']) {
           const link = navbar.locator(`#${id}`);
           if (id === active) await expect(link, `${url} ${id}`).toHaveAttribute('aria-current', 'page');
           else await expect(link, `${url} ${id}`).not.toHaveAttribute('aria-current', 'page');
@@ -92,7 +94,7 @@ test.describe('Navigation bar', () => {
     await page.setViewportSize({ width: 360, height: 800 });
 
     for (const url of ['/home', `/detail?id=${groupId}`, `/contributions-detail?${new URLSearchParams({ groupId, author })}`,
-      `/group/members?id=${groupId}`, '/grades', '/groups']) {
+      `/group/members?id=${groupId}`, '/grades', '/groups', '/classes']) {
       errors.length = 0;
       await page.goto(url);
       const toggler = page.locator('#main-navbar .navbar-toggler');
@@ -113,6 +115,7 @@ test.describe('Navigation bar', () => {
       await expect(page.locator('#user-menu')).toBeHidden();
       await expect(page.locator('#language-selector')).toBeVisible();
       if (admin) {
+        await expect(page.locator('#manage-classes-link')).toBeVisible();
         await expect(page.locator('#manage-groups-link')).toBeVisible();
         await expect(page.locator('#class-grades-link')).toBeVisible();
       }

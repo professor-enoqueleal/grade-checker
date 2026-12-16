@@ -148,7 +148,7 @@ public class ApiIT {
     private long createGroup(String admin, String name, String owner, String repo) {
         stubRepository(owner, repo, owner, repo);
         APIGatewayV2HTTPResponse created = call("POST", "/api/groups",
-                "{\"name\":\"" + name + "\",\"repositoryUrl\":\"https://github.com/" + owner + "/" + repo + "\"}", admin);
+                "{\"classId\":1,\"name\":\"" + name + "\",\"repositoryUrl\":\"https://github.com/" + owner + "/" + repo + "\"}", admin);
         assertEquals(created.getBody(), 200, created.getStatusCode());
         return json(created).get("id").getAsLong();
     }
@@ -225,7 +225,7 @@ public class ApiIT {
         // spelling of GitHub
         stubRepository("octocat", "hello-world", "octocat", "Hello-World");
         APIGatewayV2HTTPResponse created = call("POST", "/api/groups",
-                "{\"name\":\"e2e\",\"repositoryUrl\":\"https://github.com/octocat/hello-world.git\"}", admin);
+                "{\"classId\":1,\"name\":\"e2e\",\"repositoryUrl\":\"https://github.com/octocat/hello-world.git\"}", admin);
         assertEquals(created.getBody(), 200, created.getStatusCode());
         JsonObject group = json(created);
         long id = group.get("id").getAsLong();
@@ -235,19 +235,19 @@ public class ApiIT {
         // errors
         assertEquals("The group name is required.", message(call("POST", "/api/groups", "{\"repositoryUrl\":\"x\"}", admin)));
         assertEquals("Enter the URL of a GitHub repository (https://github.com/owner/repository).",
-                message(call("POST", "/api/groups", "{\"name\":\"x\",\"repositoryUrl\":\"github.com/x\"}", admin)));
+                message(call("POST", "/api/groups", "{\"classId\":1,\"name\":\"x\",\"repositoryUrl\":\"github.com/x\"}", admin)));
         APIGatewayV2HTTPResponse duplicate = call("POST", "/api/groups",
-                "{\"name\":\"x\",\"repositoryUrl\":\"https://github.com/octocat/Hello-World/\"}", admin);
+                "{\"classId\":1,\"name\":\"x\",\"repositoryUrl\":\"https://github.com/octocat/Hello-World/\"}", admin);
         assertEquals(409, duplicate.getStatusCode());
         assertEquals("This repository is already registered.", message(duplicate));
         gitHub.stubFor(get(urlEqualTo("/repos/octocat/missing")).willReturn(aResponse().withStatus(404)));
         assertEquals("Repository not found or not accessible with this token.",
-                message(call("POST", "/api/groups", "{\"name\":\"x\",\"repositoryUrl\":\"https://github.com/octocat/missing\"}", admin)));
+                message(call("POST", "/api/groups", "{\"classId\":1,\"name\":\"x\",\"repositoryUrl\":\"https://github.com/octocat/missing\"}", admin)));
 
         // edit: same id, new repository reserved, old one released
         stubRepository("octocat", "spoon-knife", "octocat", "Spoon-Knife");
         APIGatewayV2HTTPResponse edited = call("PUT", "/api/groups/" + id,
-                "{\"name\":\"renamed\",\"repositoryUrl\":\"https://github.com/octocat/spoon-knife\"}", admin);
+                "{\"classId\":1,\"name\":\"renamed\",\"repositoryUrl\":\"https://github.com/octocat/spoon-knife\"}", admin);
         assertEquals(edited.getBody(), 200, edited.getStatusCode());
         assertEquals("renamed", json(edited).get("name").getAsString());
         long other = createGroup(admin, "again", "octocat", "Hello-World");
@@ -263,10 +263,83 @@ public class ApiIT {
         assertEquals(id, archived.get("id").getAsLong());
         assertTrue(archived.get("archivedOn").getAsString().matches("[A-Z][a-z]{2} \\d{1,2}, \\d{4}"));
         APIGatewayV2HTTPResponse inArchived = call("POST", "/api/groups",
-                "{\"name\":\"x\",\"repositoryUrl\":\"https://github.com/octocat/Spoon-Knife\"}", admin);
+                "{\"classId\":1,\"name\":\"x\",\"repositoryUrl\":\"https://github.com/octocat/Spoon-Knife\"}", admin);
         assertEquals("This repository is already registered in an archived group. Restore it instead.", message(inArchived));
 
         assertEquals(200, call("POST", "/api/groups/" + id + "/restore", null, admin).getStatusCode());
+        assertEquals(2, JsonParser.parseString(call("GET", "/api/groups", null, student).getBody()).getAsJsonArray().size());
+    }
+
+    // ------------------------------------------------------------------------------------------- classes
+
+    private static final String DATES = ",\"milestones\":[{\"number\":1,\"start\":\"2027-02-10\",\"end\":\"2027-03-31\"}]}";
+
+    @Test
+    public void classesFromTheEndOfTheSemesterToTheNewOne() {
+        String admin = signIn("good-admin");
+        String student = signIn("good-student");
+        for (String[] r : new String[][]{{"GET", "/api/classes"}, {"POST", "/api/classes"}, {"PUT", "/api/classes/1"},
+                {"POST", "/api/classes/1/archive"}, {"POST", "/api/classes/1/restore"}}) {
+            APIGatewayV2HTTPResponse refused = call(r[0], r[1], null, student);
+            assertEquals(403, refused.getStatusCode());
+            assertEquals("Only administrators can manage classes.", message(refused));
+        }
+
+        // the first class, with the dates of the file, and the group in it
+        long old = createGroup(admin, "old", "octocat", "Hello-World");
+        JsonObject first = json(call("GET", "/api/classes", null, admin)).getAsJsonArray("classes").get(0).getAsJsonObject();
+        assertEquals("2026-2", first.get("name").getAsString());
+        assertEquals(1, first.get("groups").getAsInt());
+        assertTrue(first.get("archivedOn").isJsonNull());
+        assertEquals("2026-11-19", first.getAsJsonArray("milestones").get(2).getAsJsonObject().get("end").getAsString());
+
+        // a deadline extended: valid in the next call
+        String extended = "{\"name\":\"2026-2\",\"milestones\":[{\"number\":1,\"start\":\"2026-08-13\",\"end\":\"2026-09-20\"}]}";
+        assertEquals(200, call("PUT", "/api/classes/1", extended, admin).getStatusCode());
+        JsonObject config = json(call("GET", "/api/config", Map.of("groupId", "" + old), null, student));
+        assertEquals("2026-09-20", config.getAsJsonArray("periods").get(0).getAsJsonObject().get("end").getAsString());
+        assertEquals("Not configured", config.getAsJsonArray("periods").get(2).getAsJsonObject().get("hint").getAsString());
+        assertTrue(config.getAsJsonObject("gradingExplanation").getAsJsonArray("milestones").get(2).getAsJsonObject().get("start").isJsonNull());
+
+        // new class and group
+        assertEquals("The class name is required.", message(call("POST", "/api/classes", "{}", admin)));
+        assertEquals(409, call("POST", "/api/classes", "{\"name\":\"2026-2\"}", admin).getStatusCode());
+        APIGatewayV2HTTPResponse created = call("POST", "/api/classes", "{\"name\":\"2027-1\"" + DATES, admin);
+        assertEquals(created.getBody(), 200, created.getStatusCode());
+        long next = json(created).get("id").getAsLong();
+        stubRepository("octocat", "next", "octocat", "next");
+        assertEquals("Select the class of the group.",
+                message(call("POST", "/api/groups", "{\"name\":\"n\",\"repositoryUrl\":\"https://github.com/octocat/next\"}", admin)));
+        assertEquals("Class not found.",
+                message(call("POST", "/api/groups", "{\"classId\":99,\"name\":\"n\",\"repositoryUrl\":\"https://github.com/octocat/next\"}", admin)));
+        JsonObject group = json(call("POST", "/api/groups",
+                "{\"classId\":" + next + ",\"name\":\"n\",\"repositoryUrl\":\"https://github.com/octocat/next\"}", admin));
+        assertEquals("2027-1", group.get("className").getAsString());
+        assertEquals("2027-02-10", json(call("GET", "/api/config", Map.of("groupId", group.get("id").getAsString()), null, student))
+                .getAsJsonArray("periods").get(0).getAsJsonObject().get("start").getAsString());
+
+        // the old class is archived: its group is gone for everybody, its grades stay for the administrator
+        JsonObject archived = json(call("POST", "/api/classes/1/archive", null, admin));
+        assertTrue(archived.get("archivedOn").getAsString().matches("[A-Z][a-z]{2} \\d{1,2}, \\d{4}"));
+        assertEquals(1, archived.get("groups").getAsInt());
+        assertEquals(1, JsonParser.parseString(call("GET", "/api/groups", null, student).getBody()).getAsJsonArray().size());
+        for (String session : List.of(student, admin)) {
+            assertEquals(404, call("GET", "/api/groups/" + old, null, session).getStatusCode());
+            assertEquals(404, call("GET", "/api/groups/" + old + "/contributions", null, session).getStatusCode());
+            assertEquals(404, call("GET", "/api/groups/" + old + "/commits", Map.of("author", "ana"), null, session).getStatusCode());
+            assertEquals(404, call("GET", "/api/config", Map.of("groupId", "" + old), null, session).getStatusCode());
+        }
+        JsonObject past = json(call("GET", "/api/grades", Map.of("classId", "1"), null, admin));
+        assertTrue(past.getAsJsonObject("class").get("archived").getAsBoolean());
+        assertEquals(old, past.getAsJsonArray("groups").get(0).getAsJsonObject().get("id").getAsLong());
+        assertEquals(200, call("GET", "/api/grades/" + old, null, admin).getStatusCode());
+        assertEquals(403, call("GET", "/api/grades/" + old, null, student).getStatusCode());
+        assertEquals("2027-1", json(call("GET", "/api/grades", null, admin)).getAsJsonObject("class").get("name").getAsString());
+        assertEquals("Class not found.", message(call("GET", "/api/grades", Map.of("classId", "99"), null, admin)));
+        assertEquals(404, call("PUT", "/api/classes/1", extended, admin).getStatusCode());
+
+        assertEquals(200, call("POST", "/api/classes/1/restore", null, admin).getStatusCode());
+        assertEquals(404, call("POST", "/api/classes/1/restore", null, admin).getStatusCode());
         assertEquals(2, JsonParser.parseString(call("GET", "/api/groups", null, student).getBody()).getAsJsonArray().size());
     }
 

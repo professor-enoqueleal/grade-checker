@@ -1,8 +1,11 @@
 package br.com.gradechecker.tools;
 
+import br.com.gradechecker.adapter.outbound.dynamodb.DynamoClassroomRepository;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoClient;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoGroupRepository;
+import br.com.gradechecker.config.InitialClass;
 import br.com.gradechecker.core.group.Group;
+import br.com.gradechecker.core.period.Milestones;
 import br.com.gradechecker.core.port.GroupRepository;
 import br.com.gradechecker.core.port.RepositoryTakenException;
 
@@ -54,9 +57,15 @@ public final class Seed {
         }
     }
 
+    /** Groups over the tables; a seeded group belongs to the first class (milestones.properties). */
+    static GroupRepository groups(DynamoClient dynamo) {
+        return new DynamoGroupRepository(dynamo,
+                new DynamoClassroomRepository(dynamo, InitialClass.name(), Milestones.fromClasspath()));
+    }
+
     public static void main(String[] args) {
         DynamoClient dynamo = DynamoClient.fromEnvironment();
-        int created = run(new DynamoGroupRepository(dynamo));
+        int created = run(groups(dynamo));
         System.out.println("Seed: " + created + " group(s) created in " + dynamo.dataTable());
     }
 }

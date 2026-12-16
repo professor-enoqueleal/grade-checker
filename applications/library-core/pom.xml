@@ -9,7 +9,7 @@
          Independent project: it does not inherit from the applications. Specs and plan: openspec/ at the repository root (specs/core-*, library-core-plan.md). -->
     <groupId>br.com.gradechecker</groupId>
     <artifactId>grade-checker-core</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
     <packaging>jar</packaging>
 
     <name>grade-checker-core</name>

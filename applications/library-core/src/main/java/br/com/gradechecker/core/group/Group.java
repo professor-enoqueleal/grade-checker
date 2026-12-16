@@ -12,6 +12,8 @@ public class Group {
     private String repository;
     private int memberCount;
     private boolean repositoryPrivate;
+    private long classId;        // 0 = application without classes
+    private String className;
     private Instant archivedAt;  // null = active (openspec capability group-management)
 
     public Group(String name, String repositoryUrl, String owner, String repository) {
@@ -34,6 +36,10 @@ public class Group {
     /** Number of members, filled by the repositories in the lists of groups. */
     public int getMemberCount() { return memberCount; }
     public boolean isRepositoryPrivate() { return repositoryPrivate; }
+    /** Class of the group; 0 in an application without classes. */
+    public long getClassId() { return classId; }
+    /** Name of the class, filled by the repositories and by the use cases; null without classes. */
+    public String getClassName() { return className; }
     public Instant getArchivedAt() { return archivedAt; }
     public boolean isArchived() { return archivedAt != null; }
 
@@ -44,5 +50,7 @@ public class Group {
     public void setRepository(String repository) { this.repository = repository; }
     public void setMemberCount(int memberCount) { this.memberCount = memberCount; }
     public void setRepositoryPrivate(boolean repositoryPrivate) { this.repositoryPrivate = repositoryPrivate; }
+    public void setClassId(long classId) { this.classId = classId; }
+    public void setClassName(String className) { this.className = className; }
     public void setArchivedAt(Instant archivedAt) { this.archivedAt = archivedAt; }
 }

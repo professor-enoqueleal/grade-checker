@@ -30,6 +30,12 @@ const BY_MESSAGE: Record<string, ErrorKey> = {
   'This identity is not linked.': 'notLinked',
   "The 'author' parameter is required.": 'authorRequired',
   "The 'id' parameter is required.": 'idRequired',
+  'Only administrators can manage classes.': 'classesForbidden',
+  'Class not found.': 'classNotFound',
+  'The class name is required.': 'classNameRequired',
+  'There is already a class with this name.': 'classNameTaken',
+  'Select the class of the group.': 'classRequired',
+  'The class of this group is archived. Restore the class first.': 'classArchived',
   'Only administrators can manage groups.': 'groupsForbidden',
   'Only administrators can manage members.': 'membersForbidden',
   'Only administrators can link identities.': 'aliasesForbidden',
@@ -42,11 +48,23 @@ const BY_MESSAGE: Record<string, ErrorKey> = {
   'Could not reach GitHub.': 'gitHubUnreachable',
 };
 
+/** Messages with the number of a milestone. */
+const MILESTONE: [RegExp, ErrorKey][] = [
+  [/^Milestone (\d): enter both dates or none\.$/, 'milestoneBothDates'],
+  [/^Milestone (\d): invalid date\.$/, 'milestoneInvalidDate'],
+  [/^Milestone (\d): the start date must not be after the end date\.$/, 'milestoneOrder'],
+  [/^Milestone (\d) must start after the end of the previous milestone\.$/, 'milestoneOverlap'],
+];
+
 const REQUEST_FAILED = /^Request failed \(HTTP (\d+)\)\.$/;
 
 export function apiErrorText(code: string, message: string): string {
   const key = BY_MESSAGE[message] ?? BY_CODE[code];
   if (key) return t(`errors.${key}`);
+  for (const [pattern, milestoneKey] of MILESTONE) {
+    const match = pattern.exec(message);
+    if (match) return t(`errors.${milestoneKey}`, { n: match[1] });
+  }
   const failed = REQUEST_FAILED.exec(message);
   if (failed) return t('errors.requestFailed', { status: failed[1] });
   return message;

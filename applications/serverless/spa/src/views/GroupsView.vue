@@ -3,10 +3,11 @@ import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/api';
-import { errorMessage } from '@/api/client';
-import type { ArchivedGroup, GroupSummary } from '@/api/types';
+import { ApiError, errorMessage } from '@/api/client';
+import type { ArchivedGroup, Classroom, GroupSummary } from '@/api/types';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
 import GroupFormModal from '@/components/GroupFormModal.vue';
+import { clearConfig } from '@/composables/useConfig';
 import { gitHubLink, repositoryLabel } from '@/utils/format';
 
 /**
@@ -17,18 +18,22 @@ const route = useRoute();
 const { t } = useI18n();
 const groups = ref<GroupSummary[] | null>(null);
 const archived = ref<ArchivedGroup[]>([]);
+/** active classes, newest first (the group form chooses among them); null while loading */
+const classes = ref<Classroom[] | null>(null);
 // messages are computed on render, so they follow a change of language
 const pageError = ref<(() => string) | null>(null);
 const alert = ref<(() => string) | null>(null);
 const form = ref<InstanceType<typeof GroupFormModal> | null>(null);
 
 async function load() {
-  const [active, old] = await Promise.all([api.groups(), api.archivedGroups()]);
+  const [active, old, all] = await Promise.all([api.groups(), api.archivedGroups(), api.classes()]);
+  classes.value = all.classes.filter((c) => !c.archivedOn);
   groups.value = active;
   archived.value = old.groups;
 }
 
 async function reload() {
+  clearConfig();   // the class of a group may have changed
   try {
     await load();
   } catch (e) {
@@ -55,7 +60,9 @@ onMounted(async () => {
   try {
     await load();
   } catch (e) {
-    pageError.value = () => errorMessage(e, t('groups.loadError'));
+    // the 403 may come from the classes, which have a message of their own: this page is about groups
+    pageError.value = e instanceof ApiError && e.status === 403 ? () => t('errors.groupsForbidden')
+      : () => errorMessage(e, t('groups.loadError'));
     return;
   }
   if (route.query.add === '1') form.value?.open();
@@ -86,6 +93,7 @@ onMounted(async () => {
                 <th scope="col">{{ t('groups.colGroup') }}</th>
                 <th scope="col">{{ t('common.name') }}</th>
                 <th scope="col" class="d-none d-sm-table-cell">{{ t('groups.colRepository') }}</th>
+                <th scope="col" class="d-none d-sm-table-cell">{{ t('groups.colClass') }}</th>
                 <th scope="col" class="d-none d-sm-table-cell">{{ t('groups.colMembers') }}</th>
                 <th scope="col">{{ t('common.actions') }}</th>
               </tr>
@@ -95,14 +103,16 @@ onMounted(async () => {
                 <td class="group-id"><RouterLink :to="{ path: '/detail', query: { id: String(group.id) } }">{{ group.id }}</RouterLink></td>
                 <td>
                   <span class="group-name">{{ group.name }}</span>
-                  <!-- phones: the Repository column is hidden and the repository goes below the name -->
+                  <!-- phones: the columns Repository and Class are hidden and both go below the name -->
                   <div class="repository-inline d-sm-none small">{{ repositoryLabel(group.repositoryUrl) }}</div>
+                  <div class="class-inline d-sm-none small text-body-secondary">{{ group.className }}</div>
                 </td>
                 <td class="repository-cell d-none d-sm-table-cell">
                   <a v-if="gitHubLink(group.repositoryUrl)" :href="group.repositoryUrl" target="_blank" rel="noopener noreferrer"
                      :title="group.repositoryUrl">{{ repositoryLabel(group.repositoryUrl) }}</a>
                   <template v-else>{{ repositoryLabel(group.repositoryUrl) }}</template>
                 </td>
+                <td class="group-class d-none d-sm-table-cell">{{ group.className }}</td>
                 <td class="group-members d-none d-sm-table-cell">{{ group.members }}</td>
                 <td class="group-actions text-nowrap">
                   <a href="#" class="edit-group-link" :data-group-id="group.id" @click.prevent="form?.open(group)">{{ t('common.edit') }}</a>
@@ -145,7 +155,7 @@ onMounted(async () => {
         </template>
       </div>
 
-      <GroupFormModal ref="form" @saved="reload" />
+      <GroupFormModal ref="form" :classes="classes" @saved="reload" />
     </template>
   </main>
 </template>

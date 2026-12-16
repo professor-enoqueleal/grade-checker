@@ -17,6 +17,7 @@ import br.com.gradechecker.core.view.GroupCard;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -79,9 +80,21 @@ public final class GroupRoutes {
         return call.request().longParam("id", INVALID_ID);
     }
 
+    /** "Oct 2, 2026" in the zone of the milestones. */
+    static String day(Instant instant, ZoneId zone) {
+        return ARCHIVED_ON.format(instant.atZone(zone));
+    }
+
+    /** "classId" of the body; null when missing or not a positive number. */
+    private static Long classId(Call call) {
+        String value = call.request().string("classId");
+        return value != null && value.matches("[1-9]\\d{0,17}") ? Long.valueOf(value) : null;
+    }
+
     static Map<String, Object> summary(Group g) {
         return Maps.of("id", g.getId(), "name", g.getName(), "repositoryUrl", g.getRepositoryUrl(),
-                "owner", g.getOwner(), "repository", g.getRepository(), "members", g.getMemberCount());
+                "owner", g.getOwner(), "repository", g.getRepository(), "members", g.getMemberCount(),
+                "classId", g.getClassId(), "className", g.getClassName());
     }
 
     private static List<Object> memberRows(List<Member> members) {
@@ -102,7 +115,7 @@ public final class GroupRoutes {
         List<Object> body = new ArrayList<>();
         for (Group g : groups.archivedGroups()) {
             Map<String, Object> row = summary(g);
-            row.put("archivedOn", ARCHIVED_ON.format(g.getArchivedAt().atZone(zone)));
+            row.put("archivedOn", day(g.getArchivedAt(), zone));
             body.add(row);
         }
         return Response.ok(Maps.of("groups", body));
@@ -125,14 +138,14 @@ public final class GroupRoutes {
     }
 
     private Response create(Call call) {
-        Group group = groups.create(call.request().string("name"), call.request().string("repositoryUrl"), call.token());
+        Group group = groups.create(call.request().string("name"), call.request().string("repositoryUrl"), classId(call), call.token());
         logger.info("Group {} ({}) created by {}", group.getId(), group.getRepositoryUrl(), call.login());
         return Response.ok(summary(group));
     }
 
     private Response update(Call call) {
         long id = id(call);
-        Group group = groups.update(id, call.request().string("name"), call.request().string("repositoryUrl"), call.token());
+        Group group = groups.update(id, call.request().string("name"), call.request().string("repositoryUrl"), classId(call), call.token());
         logger.info("Group {} edited ({}) by {}", id, group.getRepositoryUrl(), call.login());
         return Response.ok(summary(group));
     }

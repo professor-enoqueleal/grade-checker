@@ -37,6 +37,8 @@ test.describe('Class grades', () => {
     test.setTimeout(240_000);
     test.skip(!(await isAdmin(page)), 'the signed-in user is not in GRADE_CHECKER_ADMINS (set E2E_ADMIN_LOGIN / .env.local)');
 
+    // leave the detail opened by isAdmin: its response could still arrive and be captured instead of the next one
+    await page.goto('/home');
     // grades of the group detail, period All
     const { body } = await captureStats(page, () => page.goto(`/detail?id=${groupId}`));
 

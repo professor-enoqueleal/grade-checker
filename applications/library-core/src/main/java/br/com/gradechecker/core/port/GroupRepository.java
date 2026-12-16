@@ -2,18 +2,42 @@ package br.com.gradechecker.core.port;
 
 import br.com.gradechecker.core.group.Group;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Persistence of the groups (capability core-ports), implemented by each application (DynamoDB in the serverless
  * version, JDBC in the Jetty version). A repository URL belongs to one group, active or archived: the implementation
- * reserves it atomically when a group is created or edited.
+ * reserves it atomically when a group is created or edited. In an application with classes, a group is active only when
+ * neither the group nor its class is archived; {@link Group#isArchived()} tells only about the group.
  */
 public interface GroupRepository {
 
     List<Group> findActive();
 
     List<Group> findArchived();
+
+    /**
+     * Groups of a class, active or archived, without the groups archived one by one. An application without classes keeps
+     * this default: its active groups.
+     */
+    default List<Group> findByClassId(long classId) {
+        return findActive();
+    }
+
+    /** Class id -> number of its groups, without the groups archived one by one; empty in an application without classes. */
+    default Map<Long, Integer> countByClassId() {
+        return Collections.emptyMap();
+    }
+
+    /**
+     * The group unless it was archived itself, even when its class is archived (grades of a past class); null otherwise.
+     * An application without classes keeps this default.
+     */
+    default Group findGraded(long id) {
+        return findActive(id);
+    }
 
     /** The group, active or archived; null when missing. */
     Group find(long id);

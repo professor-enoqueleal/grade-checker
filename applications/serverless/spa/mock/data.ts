@@ -1,10 +1,11 @@
 /**
  * Fictitious data of the mock API (npm run dev:mock): groups, members, contributions and commits shaped like the
- * real backend answers. Nothing here talks to GitHub. Semester 2026-2 milestones, as in milestones.properties.
+ * real backend answers. Nothing here talks to GitHub. Two classes with their own milestones: 2026-1 (archived) and
+ * 2026-2 (the first class of milestones.properties).
  */
 import type {
   AppConfig, CommitActivity, CommitRow, ContributionRow, ContributionsReport, GradeDetails, GradingExplanation,
-  GroupCard, PeriodOption,
+  Classroom, GroupCard, PeriodOption,
 } from '../src/api/types';
 
 export interface MockGroup {
@@ -12,6 +13,7 @@ export interface MockGroup {
   name: string;
   owner: string;
   repository: string;
+  classId: number;
   archivedOn: string | null;
   members: { login: string; name: string }[];
   /** identity key -> login */
@@ -31,18 +33,46 @@ interface MockAuthor {
 export const ADMIN_LOGIN = 'professor';
 export const STUDENT_LOGIN = 'student-demo';
 
-export const MILESTONES = [
-  { key: 'm1', label: 'Milestone 1', start: '2026-08-13', end: '2026-09-17', startText: 'Aug 13, 2026', endText: 'Sep 17, 2026', pt: ['13/08/2026', '17/09/2026'] },
-  { key: 'm2', label: 'Milestone 2', start: '2026-09-18', end: '2026-10-29', startText: 'Sep 18, 2026', endText: 'Oct 29, 2026', pt: ['18/09/2026', '29/10/2026'] },
-  { key: 'm3', label: 'Milestone 3', start: '2026-10-30', end: '2026-11-26', startText: 'Oct 30, 2026', endText: 'Nov 26, 2026', pt: ['30/10/2026', '26/11/2026'] },
+export const classes: Omit<Classroom, 'groups'>[] = [
+  { id: 1, name: '2026-1', archivedOn: 'Jul 10, 2026', milestones: [
+    { number: 1, start: '2026-02-12', end: '2026-03-26' },
+    { number: 2, start: '2026-03-27', end: '2026-05-07' },
+    { number: 3, start: '2026-05-08', end: '2026-06-18' }] },
+  { id: 2, name: '2026-2', archivedOn: null, milestones: [
+    { number: 1, start: '2026-08-13', end: '2026-09-17' },
+    { number: 2, start: '2026-09-18', end: '2026-10-29' },
+    { number: 3, start: '2026-10-30', end: '2026-11-26' }] },
 ];
+
+export const classOf = (g: MockGroup) => classes.find((c) => c.id === g.classId)!;
+/** Newest active class or, with none active, the newest one. */
+export const currentClass = () => {
+  const newest = [...classes].sort((a, b) => b.id - a.id);
+  return newest.find((c) => !c.archivedOn) ?? newest[0];
+};
+
+interface MockMilestone { key: string; label: string; start: string; end: string; configured: boolean; startText: string; endText: string; pt: [string, string] }
+
+/** Milestones of a class; one not configured has empty dates and never starts. */
+export function milestones(c: Pick<Classroom, 'milestones'>): MockMilestone[] {
+  const text = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const pt = (d: string) => d.split('-').reverse().join('/');
+  return c.milestones.map((m) => {
+    const configured = !!m.start && !!m.end;
+    const [start, end] = [m.start ?? '', m.end ?? ''];
+    return { key: `m${m.number}`, label: `Milestone ${m.number}`, start, end, configured,
+      startText: configured ? text(start) : '', endText: configured ? text(end) : '', pt: configured ? [pt(start), pt(end)] : ['', ''] };
+  });
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function periods(): PeriodOption[] {
+export function periods(c: Pick<Classroom, 'milestones'>): PeriodOption[] {
   const now = today();
   return [
-    ...MILESTONES.map((m) => (m.start > now
+    ...milestones(c).map((m) => (!m.configured
+      ? { key: m.key, label: m.label, enabled: false, hint: 'Not configured', start: null, end: null }
+      : m.start > now
       ? { key: m.key, label: m.label, enabled: false, hint: `Starts on ${m.startText}`, start: m.start, end: m.end }
       : { key: m.key, label: m.label, enabled: true, hint: `${m.startText} – ${m.endText}`, start: m.start, end: m.end })),
     { key: 'all', label: 'All', enabled: true, hint: 'All history', start: null, end: null },
@@ -50,9 +80,9 @@ export function periods(): PeriodOption[] {
 }
 
 /** Raw start and end of a period (local time of the milestone zone), as the API sends them; since is null for All. */
-export function bounds(period: string, since?: string | null, until?: string | null): { since: string | null; until: string | null } {
+export function bounds(list: MockMilestone[], period: string, since?: string | null, until?: string | null): { since: string | null; until: string | null } {
   if (period === 'all') return { since: null, until: null };
-  const m = MILESTONES.find((x) => x.key === period);
+  const m = list.find((x) => x.key === period);
   if (m) return { since: `${m.start}T00:00`, until: `${m.end}T23:59` };
   return { since: since ?? null, until: until ?? null };
 }
@@ -62,15 +92,11 @@ function local(date: Date): string {
   return date.toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo', hour12: false }).slice(0, 16).replace(' ', 'T');
 }
 
-const inProgress = (key: string) => {
-  const m = MILESTONES.find((x) => x.key === key)!;
-  const now = today();
-  return m.start <= now && now <= m.end;
-};
-const started = (key: string) => MILESTONES.find((x) => x.key === key)!.start <= today();
+const inProgress = (m: MockMilestone) => m.configured && m.start <= today() && today() <= m.end;
+const started = (m: MockMilestone) => m.configured && m.start <= today();
 
-export const gradingExplanation: GradingExplanation = {
-  milestones: MILESTONES.map((m) => ({ label: m.label, start: m.pt[0], end: m.pt[1] })),
+const gradingExplanation = (c: Pick<Classroom, 'milestones'>): GradingExplanation => ({
+  milestones: milestones(c).map((m) => ({ label: m.label, start: m.pt[0] || null, end: m.pt[1] || null })),
   maxPoints: '3',
   totalPoints: '9',
   weightEffectiveLines: '50%',
@@ -90,17 +116,17 @@ export const gradingExplanation: GradingExplanation = {
   exampleFullGrade: '3,00',
   exampleLowShare: '10%',
   exampleLowGrade: '1,50',
-};
+});
 
-export function config(): AppConfig {
-  return { periods: periods(), customUntil: today() + 'T23:59', gradingExplanation };
+export function config(c: Pick<Classroom, 'milestones'>): AppConfig {
+  return { periods: periods(c), customUntil: today() + 'T23:59', gradingExplanation: gradingExplanation(c) };
 }
 
 // ------------------------------------------------------------------------------------------- groups
 
 export const groups: MockGroup[] = [
   {
-    id: 1, name: 'projeto-chamados', owner: 'Saacbs', repository: 'Projeto-Chamados', archivedOn: null,
+    id: 1, name: 'projeto-chamados', owner: 'Saacbs', repository: 'Projeto-Chamados', classId: 2, archivedOn: null,
     members: [
       { login: 'ana-souza', name: 'Ana Souza' },
       { login: 'bruno-lima', name: 'Bruno Lima' },
@@ -110,7 +136,7 @@ export const groups: MockGroup[] = [
     aliases: new Map([['email:carla.mendes@senac.example', 'carla-mendes']]),
   },
   {
-    id: 2, name: 'sensei-dev', owner: 'VitorConrado04', repository: 'sensei-dev', archivedOn: null,
+    id: 2, name: 'sensei-dev', owner: 'VitorConrado04', repository: 'sensei-dev', classId: 2, archivedOn: null,
     members: [
       { login: 'vitor-conrado', name: 'Vitor Conrado' },
       { login: 'julia-alves', name: 'Julia Alves' },
@@ -119,13 +145,18 @@ export const groups: MockGroup[] = [
     aliases: new Map(),
   },
   {
-    id: 3, name: 'clinica', owner: 'Hugodev0711', repository: 'clinica-pi', archivedOn: null,
+    id: 3, name: 'clinica', owner: 'Hugodev0711', repository: 'clinica-pi', classId: 2, archivedOn: null,
     members: [],
     aliases: new Map(),
   },
   {
-    id: 4, name: 'nonna-pizza', owner: 'rulckus', repository: 'nonna-pizza', archivedOn: 'Oct 2, 2026',
+    id: 4, name: 'nonna-pizza', owner: 'rulckus', repository: 'nonna-pizza', classId: 2, archivedOn: 'Oct 2, 2026',
     members: [{ login: 'rafael-ulckus', name: 'Rafael Ulckus' }],
+    aliases: new Map(),
+  },
+  {
+    id: 5, name: 'biblioteca', owner: 'octocat', repository: 'biblioteca', classId: 1, archivedOn: null,
+    members: [{ login: 'lia-campos', name: 'Lia Campos' }, { login: 'otto-reis', name: 'Otto Reis' }],
     aliases: new Map(),
   },
 ];
@@ -150,10 +181,17 @@ const authors: Record<number, MockAuthor[]> = {
     { login: 'hugodev0711', name: 'Hugo', email: 'hugo@users.noreply.github.com', commits: [8, 12, 4], additions: [700, 1500, 420], deletions: [60, 300, 70] },
   ],
   4: [],
+  5: [
+    { login: 'lia-campos', name: 'Lia Campos', email: 'lia@users.noreply.github.com', commits: [9, 12, 8], additions: [900, 1200, 700], deletions: [100, 200, 90] },
+    { login: 'otto-reis', name: 'Otto Reis', email: 'otto@users.noreply.github.com', commits: [4, 6, 2], additions: [300, 800, 100], deletions: [20, 90, 10] },
+  ],
 };
 
+/** Active: neither the group nor its class is archived. */
+export const isActive = (g: MockGroup) => g.archivedOn === null && classOf(g).archivedOn === null;
+
 export function findGroup(id: number, includeArchived = false): MockGroup | undefined {
-  return groups.find((g) => g.id === id && (includeArchived || g.archivedOn === null));
+  return groups.find((g) => g.id === id && (includeArchived || isActive(g)));
 }
 
 export function cards(g: MockGroup): GroupCard[] {
@@ -257,6 +295,7 @@ function grades(g: MockGroup, rows: Consolidated[]): Map<string, { grade: number
 }
 
 export function report(g: MockGroup, period: string, since?: string, until?: string): ContributionsReport {
+  const list = milestones(classOf(g));
   const idx = period === 'custom' ? [0, 1, 2] : indexesOf(period);
   const rows = consolidate(g, idx);
   const totalLines = rows.reduce((s, r) => s + r.additions + r.deletions, 0) || 1;
@@ -284,9 +323,9 @@ export function report(g: MockGroup, period: string, since?: string, until?: str
     });
     const excluded = rows.filter((r) => !r.linked).reduce((s, r) => s + r.commits, 0);
     grading = { maxPoints: 3, tolerance: 0.8, fairShare: g.members.length ? 1 / g.members.length : 0, students: g.members.length,
-      excludedCommits: excluded, excludedLines: 0, provisional: inProgress(period) };
+      excludedCommits: excluded, excludedLines: 0, provisional: inProgress(list.find((m) => m.key === period)!) };
   } else if (period === 'all') {
-    const perMilestone = MILESTONES.map((m, i) => (started(m.key) ? grades(g, consolidate(g, [i])) : null));
+    const perMilestone = list.map((m, i) => (started(m) ? grades(g, consolidate(g, [i])) : null));
     out.forEach((r) => {
       const login = r.author.toLowerCase();
       if (!g.members.some((m) => m.login.toLowerCase() === login)) {
@@ -296,7 +335,7 @@ export function report(g: MockGroup, period: string, since?: string, until?: str
       }
       const values: Record<string, number | null> = {};
       let total = 0;
-      MILESTONES.forEach((m, i) => {
+      list.forEach((m, i) => {
         const value = perMilestone[i]?.get(login)?.grade ?? null;
         values[m.key] = value;
         total += value ?? 0;
@@ -304,15 +343,15 @@ export function report(g: MockGroup, period: string, since?: string, until?: str
       r.milestoneGrades = values;
       r.total = Math.round(total * 100) / 100;
     });
-    grading = { students: g.members.length, provisionalMilestones: MILESTONES.filter((m) => inProgress(m.key)).map((m) => m.key) };
+    grading = { students: g.members.length, provisionalMilestones: list.filter(inProgress).map((m) => m.key) };
   }
 
-  const m = MILESTONES.find((x) => x.key === period);
+  const m = list.find((x) => x.key === period);
   const periodText = period === 'all' ? 'All history'
     : m ? `${m.startText} – ${m.endText}`
       : `${(since ?? '').replace('T', ' ')} – ${(until ?? '').replace('T', ' ')}`;
   return {
-    period, periodText, ...bounds(period, since, until),
+    period, periodText, ...bounds(list, period, since, until),
     totalCommits: rows.reduce((s, r) => s + r.commits, 0),
     truncated: false,
     grading,
@@ -334,7 +373,8 @@ const MESSAGES = [
 ];
 
 export function commits(g: MockGroup, author: string, period: string): { rows: CommitRow[]; alsoCounted: string[]; activity: CommitActivity | null } {
-  const idx = period === 'custom' ? [0, 1, 2] : indexesOf(period);
+  const list = milestones(classOf(g));
+  const idx = (period === 'custom' ? [0, 1, 2] : indexesOf(period)).filter((i) => list[i].configured);
   const own = (authors[g.id] ?? []).filter((a) => (a.login ?? g.aliases.get(identityKey(a)) ?? '').toLowerCase() === author.toLowerCase());
   const rows: CommitRow[] = [];
   const dates: Date[] = [];
@@ -342,7 +382,7 @@ export function commits(g: MockGroup, author: string, period: string): { rows: C
   own.forEach((a, ai) => {
     if (a.login === null) alsoCounted.push(a.email + ' (manual)');
     idx.forEach((i) => {
-      const m = MILESTONES[i];
+      const m = list[i];
       const start = new Date(m.start + 'T12:00:00Z').getTime();
       const end = Math.min(new Date(m.end + 'T12:00:00Z').getTime(), Date.now());
       for (let c = 0; c < a.commits[i]; c++) {
@@ -364,11 +404,11 @@ export function commits(g: MockGroup, author: string, period: string): { rows: C
     });
   });
   const order = rows.map((r, i) => ({ r, t: dates[i].getTime() })).sort((x, y) => y.t - x.t);
-  return { rows: order.map((x) => x.r), alsoCounted, activity: activity(order.map((x) => new Date(x.t))) };
+  return { rows: order.map((x) => x.r), alsoCounted, activity: activity(list, order.map((x) => new Date(x.t))) };
 }
 
 /** Weekly columns, one series per milestone (as CommitActivity). */
-function activity(dates: Date[]): CommitActivity | null {
+function activity(list: MockMilestone[], dates: Date[]): CommitActivity | null {
   if (dates.length === 0) return null;
   const monday = (d: Date) => {
     const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -387,10 +427,10 @@ function activity(dates: Date[]): CommitActivity | null {
     labels.push(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }));
     tooltips.push('Week of ' + d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }));
   }
-  const series = MILESTONES.map((m) => ({ key: m.key, label: m.label, counts: new Array(weeks).fill(0) as number[] }));
+  const series = list.map((m) => ({ key: m.key, label: m.label, counts: new Array(weeks).fill(0) as number[] }));
   dates.forEach((d) => {
     const day = d.toISOString().slice(0, 10);
-    const s = series[Math.max(0, MILESTONES.findIndex((m) => m.start <= day && day <= m.end))];
+    const s = series[Math.max(0, list.findIndex((m) => m.configured && m.start <= day && day <= m.end))];
     s.counts[Math.round((monday(d).getTime() - first.getTime()) / (7 * 86400000))]++;
   });
   const used = series.filter((s) => s.counts.some((c) => c > 0));

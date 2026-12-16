@@ -39,6 +39,7 @@ public final class GradingExplanation {
         }
 
         public String getLabel() { return label; }
+        /** Null, as the end, when the milestone is not configured. */
         public String getStart() { return start; }
         public String getEnd() { return end; }
     }
@@ -68,7 +69,10 @@ public final class GradingExplanation {
 
         List<MilestoneRow> rows = new ArrayList<>();
         for (Milestones.Milestone m : config.getAll()) {
-            rows.add(new MilestoneRow(m.getLabel(), DATE.format(m.getStartDate()), DATE.format(m.getEndDate())));
+            // a milestone not configured keeps its line (the pages number the milestones by position), without dates
+            rows.add(m.isConfigured()
+                    ? new MilestoneRow(m.getLabel(), DATE.format(m.getStartDate()), DATE.format(m.getEndDate()))
+                    : new MilestoneRow(m.getLabel(), null, null));
         }
         milestones = Collections.unmodifiableList(rows);
 

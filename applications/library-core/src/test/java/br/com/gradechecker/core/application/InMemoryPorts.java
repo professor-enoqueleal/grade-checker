@@ -3,11 +3,14 @@ package br.com.gradechecker.core.application;
 import br.com.gradechecker.core.github.Contributor;
 import br.com.gradechecker.core.github.GitHubApiException;
 import br.com.gradechecker.core.github.GitHubRepository;
+import br.com.gradechecker.core.group.Classroom;
 import br.com.gradechecker.core.group.Group;
 import br.com.gradechecker.core.group.Member;
 import br.com.gradechecker.core.group.RepositoryUrl;
 import br.com.gradechecker.core.history.HistoryRequest;
 import br.com.gradechecker.core.history.RepositoryHistory;
+import br.com.gradechecker.core.period.Milestones;
+import br.com.gradechecker.core.port.ClassroomRepository;
 import br.com.gradechecker.core.port.GitHubGateway;
 import br.com.gradechecker.core.port.GroupRepository;
 import br.com.gradechecker.core.port.IdentityAliasRepository;
@@ -29,7 +32,31 @@ final class InMemoryPorts {
 
     private InMemoryPorts() { }
 
+    static final class Classes implements ClassroomRepository {
+        final Map<Long, Classroom> byId = new LinkedHashMap<>();
+
+        @Override public List<Classroom> findAll() { return new ArrayList<>(byId.values()); }
+        @Override public Classroom find(long id) { return byId.get(id); }
+        @Override public Classroom create(String name, Milestones milestones) { return put(byId.size() + 1, name, milestones, null); }
+        @Override public boolean update(long id, String name, Milestones milestones) { return byId.containsKey(id) && !byId.get(id).isArchived() && put(id, name, milestones, null) != null; }
+        @Override public boolean archive(long id) { return mark(id, false, Instant.EPOCH); }
+        @Override public boolean restore(long id) { return mark(id, true, null); }
+
+        private boolean mark(long id, boolean archived, Instant at) {
+            Classroom c = byId.get(id);
+            return c != null && c.isArchived() == archived && put(id, c.getName(), c.getMilestones(), at) != null;
+        }
+
+        private Classroom put(long id, String name, Milestones milestones, Instant archivedAt) {
+            Classroom c = new Classroom(id, name, milestones, archivedAt);
+            byId.put(id, c);
+            return c;
+        }
+    }
+
     static final class Groups implements GroupRepository {
+        Classes classes;   // null = application without classes
+
         final Map<Long, Group> byId = new LinkedHashMap<>();
         long next = 1;
 
@@ -41,10 +68,22 @@ final class InMemoryPorts {
             return g;
         }
 
-        @Override public List<Group> findActive() { List<Group> r = new ArrayList<>(); byId.values().forEach(g -> { if (!g.isArchived()) r.add(g); }); return r; }
+        Group add(String name, String url, boolean archived, long classId) {
+            Group g = add(name, url, archived);
+            g.setClassId(classId);
+            return g;
+        }
+
+        private boolean active(Group g) {
+            return !g.isArchived() && (classes == null || !classes.find(g.getClassId()).isArchived());
+        }
+
+        @Override public List<Group> findActive() { List<Group> r = new ArrayList<>(); byId.values().forEach(g -> { if (active(g)) r.add(g); }); return r; }
+        @Override public List<Group> findByClassId(long classId) { List<Group> r = new ArrayList<>(); byId.values().forEach(g -> { if (!g.isArchived() && g.getClassId() == classId) r.add(g); }); return r; }
         @Override public List<Group> findArchived() { List<Group> r = new ArrayList<>(); byId.values().forEach(g -> { if (g.isArchived()) r.add(g); }); return r; }
+        @Override public Group findGraded(long id) { Group g = byId.get(id); return g == null || g.isArchived() ? null : g; }
         @Override public Group find(long id) { return byId.get(id); }
-        @Override public Group findActive(long id) { Group g = byId.get(id); return g == null || g.isArchived() ? null : g; }
+        @Override public Group findActive(long id) { Group g = byId.get(id); return g == null || !active(g) ? null : g; }
 
         @Override
         public Group findByRepository(String repositoryUrl, Long exceptGroupId) {

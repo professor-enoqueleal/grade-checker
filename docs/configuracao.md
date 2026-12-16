@@ -36,7 +36,7 @@ O login do usuário é obtido do GitHub (`GET /user`) no momento do login, por G
 
 ## Períodos de avaliação (marcos)
 
-As datas ficam em `applications/monolith/src/main/resources/milestones.properties` (dias inteiros e inclusivos, no fuso configurado):
+Na versão Jetty, as datas ficam em `applications/monolith/src/main/resources/milestones.properties` (dias inteiros e inclusivos, no fuso configurado):
 
 ```properties
 milestone.timezone=America/Sao_Paulo
@@ -49,6 +49,21 @@ milestone.1.end=2026-09-17
 - Um marco com data inválida, ou com início depois do fim, fica desabilitado como "Not configured", e um aviso vai para o log.
 - Um marco que ainda não começou também aparece desabilitado.
 - **All** cobre o histórico inteiro do repositório e é o período usado ao abrir as telas.
+
+### Trocar de semestre na versão serverless
+
+Na versão serverless (gc.enoque.dev), as datas pertencem à **turma** e são editadas na tela, sem deploy. Para encerrar um semestre e abrir o próximo, como administrador:
+
+1. Em **Notas da turma**, espere todos os grupos carregarem e clique em **Exportar CSV**, para guardar uma cópia das notas.
+2. Em **Gerenciar turmas**, clique em **Arquivar** na turma que terminou. Os grupos dela somem para todos, inclusive nos links salvos pelos alunos. Nada é apagado.
+3. Clique em **Adicionar uma nova turma** e informe o nome (por exemplo, `2027-1`) e as datas dos marcos. Um marco pode ficar sem datas e ser preenchido depois: até lá, aparece como "Não configurado".
+4. Em **Gerenciar grupos**, cadastre os grupos novos. A turma ativa mais nova já vem escolhida.
+
+- **Estender um prazo:** em **Gerenciar turmas**, clique em **Editar** e mude a data. As notas de todos os grupos da turma são recalculadas com a data nova.
+- **Consultar notas antigas:** escolha a turma arquivada no seletor de **Notas da turma**. As notas são recalculadas a partir do GitHub, então um repositório apagado ou fechado deixa de ter notas ali; o CSV do passo 1 é a cópia definitiva.
+- **Desfazer:** **Restaurar**, em "Turmas arquivadas", traz a turma de volta. Os grupos que já estavam arquivados um a um continuam arquivados.
+- Um repositório só pode estar num grupo. Para usá-lo na turma nova, edite o grupo antes de arquivar a turma e troque a turma dele.
+- Arquivar não impede o login: qualquer conta do GitHub entra, mas só vê os grupos das turmas ativas.
 
 ## Nota de contribuição por marco
 

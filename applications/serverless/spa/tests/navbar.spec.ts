@@ -12,10 +12,11 @@ function render(active?: 'groups' | 'grades') {
 }
 
 describe('navbar (openspec capability serverless-navigation-bar)', () => {
-  it('administrator: Manage groups and Class grades, the current one marked', () => {
+  it('administrator: Manage classes, Manage groups and Class grades, the current one marked', () => {
     session.me = { login: 'professor', isAdmin: true };
     const w = render('grades');
-    expect(w.find('#manage-groups-link').exists()).toBe(true);
+    expect(w.findAll('#main-navbar-items .nav-link[id$="-link"]').map((a) => a.attributes('id')))
+      .toEqual(['manage-classes-link', 'manage-groups-link', 'class-grades-link']);
     expect(w.find('#class-grades-link').attributes('aria-current')).toBe('page');
     expect(w.find('#manage-groups-link').attributes('aria-current')).toBeUndefined();
     expect(w.find('#navbar-user').text()).toBe('professor');
@@ -44,6 +45,7 @@ describe('navbar (openspec capability serverless-navigation-bar)', () => {
   it('student: no administrator links, no repeated ids', () => {
     session.me = { login: 'ana', isAdmin: false };
     const w = render();
+    expect(w.find('#manage-classes-link').exists()).toBe(false);
     expect(w.find('#manage-groups-link').exists()).toBe(false);
     expect(w.find('#class-grades-link').exists()).toBe(false);
     const ids = w.findAll('[id]').map((e) => e.attributes('id'));

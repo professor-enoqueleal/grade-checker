@@ -4,6 +4,7 @@ import br.com.gradechecker.core.error.DomainException;
 import br.com.gradechecker.core.github.Contributor;
 import br.com.gradechecker.core.github.GitHubApiException;
 import br.com.gradechecker.core.github.GitHubRepository;
+import br.com.gradechecker.core.group.Classroom;
 import br.com.gradechecker.core.group.Group;
 import br.com.gradechecker.core.group.Member;
 import br.com.gradechecker.core.group.RepositoryUrl;
@@ -15,6 +16,7 @@ import br.com.gradechecker.core.port.RepositoryTakenException;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Groups (capability core-use-cases): list, detail, create, edit, archive and restore. A repository URL belongs to one
@@ -28,6 +30,9 @@ public class GroupManagement {
     public static final String INVALID_REPOSITORY = "Repository not found or not accessible with this token.";
     public static final String ALREADY_REGISTERED = "This repository is already registered.";
     public static final String ALREADY_ARCHIVED = "This repository is already registered in an archived group. Restore it instead.";
+
+    public static final String CLASS_REQUIRED = "Select the class of the group.";
+    public static final String CLASS_ARCHIVED = "The class of this group is archived. Restore the class first.";
 
     static final int MAX_NAME = 255;
 
@@ -57,8 +62,16 @@ public class GroupManagement {
     private final GroupRepository groups;
     private final MemberRepository members;
     private final GitHubGateway gitHub;
+    private final ClassroomManagement classes;   // null = application without classes
 
+    /** Application without classes. */
     public GroupManagement(GroupRepository groups, MemberRepository members, GitHubGateway gitHub) {
+        this(groups, members, gitHub, null);
+    }
+
+    /** Application with classes: every group belongs to one, chosen among the active ones. */
+    public GroupManagement(GroupRepository groups, MemberRepository members, GitHubGateway gitHub, ClassroomManagement classes) {
+        this.classes = classes;
         this.groups = groups;
         this.members = members;
         this.gitHub = gitHub;
@@ -70,6 +83,23 @@ public class GroupManagement {
 
     public List<Group> archivedGroups() {
         return groups.findArchived();
+    }
+
+    /** Class id -> number of its groups, without the groups archived one by one. */
+    public Map<Long, Integer> groupsPerClass() {
+        return groups.countByClassId();
+    }
+
+    /** Groups of a class, even of an archived one, without the groups archived one by one. */
+    List<Group> groupsOfClass(long classId) {
+        return groups.findByClassId(classId);
+    }
+
+    /** The group unless it was archived itself (its class may be archived); NOT_FOUND otherwise. */
+    Group gradedGroup(long id) {
+        Group group = classes == null ? groups.findActive(id) : groups.findGraded(id);
+        if (group == null) throw notFound();
+        return group;
     }
 
     /** The active group; NOT_FOUND when missing or archived. */
@@ -92,7 +122,12 @@ public class GroupManagement {
     }
 
     public Group create(String name, String repositoryUrl, String accessToken) {
-        Group group = validated(name, repositoryUrl, null, accessToken);
+        return create(name, repositoryUrl, null, accessToken);
+    }
+
+    /** @param classId active class of the group (required in an application with classes) */
+    public Group create(String name, String repositoryUrl, Long classId, String accessToken) {
+        Group group = validated(name, repositoryUrl, classId, null, accessToken);
         try {
             groups.create(group);
         } catch (RepositoryTakenException e) {
@@ -103,8 +138,13 @@ public class GroupManagement {
 
     /** Edits name and repository of an active group; returns the stored group. */
     public Group update(long id, String name, String repositoryUrl, String accessToken) {
+        return update(id, name, repositoryUrl, null, accessToken);
+    }
+
+    /** Edits name, repository and class of an active group; returns the stored group. */
+    public Group update(long id, String name, String repositoryUrl, Long classId, String accessToken) {
         activeGroup(id);
-        Group group = validated(name, repositoryUrl, id, accessToken);
+        Group group = validated(name, repositoryUrl, classId, id, accessToken);
         group.setId(id);
         try {
             if (!groups.update(group)) throw notFound();
@@ -121,12 +161,17 @@ public class GroupManagement {
     }
 
     public Group restore(long id) {
+        if (classes != null) {
+            Group group = groups.find(id);
+            if (group == null || !group.isArchived()) throw notFound();
+            if (classes.get(group.getClassId()).isArchived()) throw DomainException.conflict("class_archived", CLASS_ARCHIVED);
+        }
         if (!groups.restore(id)) throw notFound();
         return groups.find(id);
     }
 
     /** Name and URL checks, duplicate check and GitHub validation; the group has the spelling returned by GitHub. */
-    private Group validated(String name, String typed, Long editedId, String accessToken) {
+    private Group validated(String name, String typed, Long classId, Long editedId, String accessToken) {
         name = blankToNull(name);
         if (name == null) throw DomainException.invalid("bad_request", NAME_REQUIRED);
         if (name.length() > MAX_NAME) name = name.substring(0, MAX_NAME);
@@ -134,6 +179,12 @@ public class GroupManagement {
         typed = blankToNull(typed);
         RepositoryUrl url = RepositoryUrl.parse(typed);
         if (url == null) throw DomainException.invalid("bad_request", RepositoryUrl.INVALID);
+
+        Classroom classroom = null;
+        if (classes != null) {
+            if (classId == null) throw DomainException.invalid("bad_request", CLASS_REQUIRED);
+            classroom = classes.active(classId);
+        }
 
         duplicate(typed, editedId);
 
@@ -147,6 +198,10 @@ public class GroupManagement {
 
         Group group = new Group(name, repository.getHtmlUrl(), repository.getOwnerLogin(), repository.getName());
         group.setRepositoryPrivate(repository.isPrivateRepository());
+        if (classroom != null) {
+            group.setClassId(classroom.getId());
+            group.setClassName(classroom.getName());
+        }
         return group;
     }
 

@@ -4,6 +4,8 @@ import br.com.gradechecker.core.github.Contributor;
 import br.com.gradechecker.core.group.Group;
 import br.com.gradechecker.core.history.HistoryCommit;
 import br.com.gradechecker.core.history.RepositoryHistory;
+import br.com.gradechecker.core.period.Milestones;
+import br.com.gradechecker.core.group.Classroom;
 import br.com.gradechecker.core.port.MemberRepository;
 import br.com.gradechecker.core.port.RepositoryTakenException;
 import br.com.gradechecker.session.Session;
@@ -17,6 +19,7 @@ import org.junit.Test;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
@@ -33,8 +36,13 @@ import static org.junit.Assert.*;
 /** Stores over DynamoDB Local (capabilities serverless-dynamodb-data, serverless-session-auth, serverless-github-cache). mvn test -Pintegration */
 public class DynamoAdaptersIT {
 
+    private static final Milestones DATES = Milestones.ofDates(Milestones.DEFAULT_ZONE, LocalDate.parse("2026-08-13"),
+            LocalDate.parse("2026-09-17"), LocalDate.parse("2026-09-18"), LocalDate.parse("2026-10-29"),
+            LocalDate.parse("2026-10-30"), LocalDate.parse("2026-11-26"));
+
     private static LocalTables tables;
     private DynamoClient dynamo;
+    private DynamoClassroomRepository classes;
     private DynamoGroupRepository groups;
     private DynamoMemberRepository members;
     private DynamoIdentityAliasRepository aliases;
@@ -53,13 +61,66 @@ public class DynamoAdaptersIT {
     public void setUp() {
         tables.clear();
         dynamo = tables.dynamo();
-        groups = new DynamoGroupRepository(dynamo);
+        classes = new DynamoClassroomRepository(dynamo, "2026-2", DATES);
+        groups = new DynamoGroupRepository(dynamo, classes);
         members = new DynamoMemberRepository(dynamo);
         aliases = new DynamoIdentityAliasRepository(dynamo);
     }
 
     private long group(String url) {
         return groups.create(new Group("g", url, "o", "r"));
+    }
+
+    /** Data stored before the classes existed: the groups have no classId and there is no class. */
+    @Test
+    public void oldGroupsBelongToTheFirstClassCreatedOnce() throws Exception {
+        long id = group("https://github.com/o/r");
+        dynamo.client().updateItem(u -> u.tableName(dynamo.dataTable()).key(DynamoGroupRepository.groupKey(id)).updateExpression("REMOVE classId"));
+
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        List<Future<List<Classroom>>> reads = new ArrayList<>();
+        for (int i = 0; i < 8; i++) reads.add(pool.submit(() -> classes.findAll()));
+        for (Future<List<Classroom>> f : reads) assertEquals(1, f.get().size());
+        pool.shutdown();
+
+        Classroom first = classes.find(1);
+        assertEquals("2026-2", first.getName());
+        assertEquals("2026-11-26", first.getMilestones().get(3).orElseThrow().getEndDate().toString());
+        assertEquals("2026-2", groups.findActive(id).getClassName());
+        assertEquals(Map.of(1L, 1), groups.countByClassId());
+        assertEquals(2, classes.create("2027-1", DATES).getId());
+    }
+
+    @Test
+    public void archivingAClassHidesItsGroupsAndKeepsTheOnesArchivedBefore() {
+        long kept = group("https://github.com/o/a");
+        long gone = group("https://github.com/o/b");
+        groups.archive(gone);
+        Classroom next = classes.create("2027-1", Milestones.ofDates(Milestones.DEFAULT_ZONE, LocalDate.parse("2027-02-10"), LocalDate.parse("2027-03-31")));
+        Group other = new Group("n", "https://github.com/o/c", "o", "c");
+        other.setClassId(next.getId());
+        groups.create(other);
+
+        assertTrue(classes.archive(1));
+        assertFalse(classes.archive(1));
+        assertFalse(classes.update(1, "x", DATES));
+        assertEquals(1, groups.findActive().size());
+        assertEquals("2027-1", groups.findActive().get(0).getClassName());
+        assertNull(groups.findActive(kept));
+        assertNotNull(groups.findGraded(kept));
+        assertNull(groups.findGraded(gone));
+        assertEquals(1, groups.findByClassId(1).size());
+
+        assertTrue(classes.restore(1));
+        assertNotNull(groups.findActive(kept));
+        assertNull(groups.findActive(gone));
+        // the milestones without dates stay without dates
+        assertFalse(classes.find(next.getId()).getMilestones().get(2).orElseThrow().isConfigured());
+        // editing may move the group
+        Group moved = groups.find(kept);
+        moved.setClassId(next.getId());
+        assertTrue(groups.update(moved));
+        assertEquals("2027-1", groups.findActive(kept).getClassName());
     }
 
     @Test

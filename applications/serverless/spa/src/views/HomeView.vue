@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/api';
 import { errorMessage } from '@/api/client';
@@ -7,12 +7,21 @@ import type { GroupSummary } from '@/api/types';
 import { useSession } from '@/composables/useSession';
 import AppBreadcrumb from '@/components/AppBreadcrumb.vue';
 
-/** Home: the students' page, a grid of the active groups (openspec capability card-grid-layout). */
+/** Home: the students' page, one grid of active groups per class, newest class first (openspec capability card-grid-layout). */
 const { session } = useSession();
 const { t } = useI18n();
 const groups = ref<GroupSummary[] | null>(null);
 /** the text is computed on render, so it follows a change of language */
 const error = ref<(() => string) | null>(null);
+
+const classes = computed(() => {
+  const byId = new Map<number, { id: number; name: string; groups: GroupSummary[] }>();
+  for (const g of groups.value ?? []) {
+    if (!byId.has(g.classId)) byId.set(g.classId, { id: g.classId, name: g.className, groups: [] });
+    byId.get(g.classId)!.groups.push(g);
+  }
+  return [...byId.values()].sort((a, b) => b.id - a.id);
+});
 
 onMounted(async () => {
   try {
@@ -40,8 +49,10 @@ onMounted(async () => {
     </template>
 
     <!-- 1 column < 576px, 2 columns 576-991px, 3 columns >= 992px; cards fill their column -->
-    <div v-else class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-4 mb-4">
-      <div v-for="group in groups" :key="group.id" class="col">
+    <template v-for="c in classes" v-else :key="c.id">
+      <h5 class="class-title mt-3" :data-class-id="c.id">{{ c.name }}</h5>
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-4 mb-4">
+      <div v-for="group in c.groups" :key="group.id" class="col">
         <div class="card h-100 shadow-sm">
           <img class="card-img-top group-card-img" src="/img/group.png" :alt="t('common.group', { id: group.id })">
           <div class="card-body text-center">
@@ -56,6 +67,7 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+    </template>
   </main>
 </template>
 

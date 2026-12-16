@@ -1,7 +1,7 @@
 /**
  * Contract of the serverless API (/api/*), shared by the screens and the mock.
  * Documented in spa/README.md ("Contrato da API"). Dates and period texts come formatted by the
- * backend, in the time zone of milestones.properties, as the JSP pages do today.
+ * backend, in the time zone of the milestones, as the JSP pages do today.
  */
 
 /** Error body of every endpoint: { error, message }. */
@@ -29,9 +29,10 @@ export interface PeriodOption {
   end?: string | null;
 }
 
-/** Numbers of the pt-BR box "Como as notas são calculadas" (grading.properties + milestones.properties), already formatted. */
+/** Numbers of the pt-BR box "Como as notas são calculadas" (grading.properties + milestones of the class), already formatted. */
 export interface GradingExplanation {
-  milestones: { label: string; start: string; end: string }[];
+  /** start and end are null for a milestone not configured */
+  milestones: { label: string; start: string | null; end: string | null }[];
   maxPoints: string;
   totalPoints: string;
   weightEffectiveLines: string;
@@ -53,7 +54,7 @@ export interface GradingExplanation {
   exampleLowGrade: string;
 }
 
-/** GET /api/config: what the pages need from milestones.properties and grading.properties. */
+/** GET /api/config?groupId=: milestones of the class of the group and what the pages need from grading.properties. */
 export interface AppConfig {
   periods: PeriodOption[];
   /** default value of the "Until" field of the Custom period (yyyy-MM-ddTHH:mm, end of today) */
@@ -69,6 +70,8 @@ export interface GroupSummary {
   owner: string;
   repository: string;
   members: number;
+  classId: number;
+  className: string;
 }
 
 /** Archived group ("Manage groups", administrators). */
@@ -79,6 +82,28 @@ export interface ArchivedGroup extends GroupSummary {
 /** GET /api/groups/archived */
 export interface ArchivedGroupsResponse {
   groups: ArchivedGroup[];
+}
+
+/** Dates of a milestone of a class (yyyy-MM-dd); null when not configured. */
+export interface ClassMilestone {
+  number: number;
+  start: string | null;
+  end: string | null;
+}
+
+/** A class ("turma"): milestones and groups (administrators). */
+export interface Classroom {
+  id: number;
+  name: string;
+  milestones: ClassMilestone[];
+  groups: number;
+  /** "Dec 15, 2026"; null when active */
+  archivedOn: string | null;
+}
+
+/** GET /api/classes: newest first, active and archived */
+export interface ClassesResponse {
+  classes: Classroom[];
 }
 
 export interface Member {
@@ -212,8 +237,9 @@ export interface GroupMembersResponse {
   members: Member[];
 }
 
-/** GET /api/grades (administrators): groups and their students; grades come per group. */
+/** GET /api/grades?classId= (administrators): groups of the class, active or archived, and their students; grades come per group. */
 export interface GradebookResponse {
+  class: { id: number; name: string; archived: boolean };
   groups: { id: number; name: string; students: string[] }[];
 }
 

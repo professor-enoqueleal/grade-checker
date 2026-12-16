@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { currentClassId } from '../../support/classes';
 import { githubToken, groupId, skipWithoutToken, testGroups } from '../../support/env';
 
 /** Capabilities group-management-page and groups-api. */
@@ -25,6 +26,7 @@ test.describe('Group management', () => {
   /** Id of the e2e group, active (created or restored here); the test archives it again at the end. */
   async function activeTestGroup(page: Page): Promise<string> {
     await page.goto('/groups');
+    const classId = await currentClassId(page);
     const sameRepository = (url: string, stored: string) => url.toLowerCase() === `https://github.com/${stored}`.toLowerCase();
     for (const url of [first.stored, second.stored]) {
       const archived = (await (await page.request.get('/api/groups/archived')).json()) as { groups: Array<{ id: number; repositoryUrl: string }> };
@@ -34,11 +36,11 @@ test.describe('Group management', () => {
       const group = active.find((g) => sameRepository(g.repositoryUrl, url));
       if (group) {
         // back to the initial state: first repository and name
-        expect((await page.request.put(`/api/groups/${group.id}`, { data: { name: first.name, repositoryUrl: first.url }, headers: ajax })).ok()).toBeTruthy();
+        expect((await page.request.put(`/api/groups/${group.id}`, { data: { name: first.name, repositoryUrl: first.url, classId }, headers: ajax })).ok()).toBeTruthy();
         return String(group.id);
       }
     }
-    const created = await page.request.post('/api/groups', { data: { name: first.name, repositoryUrl: first.url }, headers: ajax });
+    const created = await page.request.post('/api/groups', { data: { name: first.name, repositoryUrl: first.url, classId }, headers: ajax });
     expect(created.ok(), `create: ${created.status()}`).toBeTruthy();
     return String((await created.json()).id);
   }
@@ -72,7 +74,7 @@ test.describe('Group management', () => {
     await expect(page.locator('#groups-table button')).toHaveCount(0);
     expect(Number(await clinica.locator('.group-members').innerText())).toBeGreaterThanOrEqual(0);
 
-    // fits a phone: no horizontal scroll, Members hidden
+    // fits a phone: no horizontal scroll, Members and Class hidden
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/groups');
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
@@ -146,7 +148,7 @@ test.describe('Group management', () => {
       await expect(page.locator(`#grades-tbody tr[data-group-id="${id}"]`)).toHaveCount(0);
 
       // the repository of an archived group cannot be registered again
-      const again = await page.request.post('/api/groups', { data: { name: 'again', repositoryUrl: second.url }, headers: ajax });
+      const again = await page.request.post('/api/groups', { data: { name: 'again', repositoryUrl: second.url, classId: await currentClassId(page) }, headers: ajax });
       expect(again.status()).toBe(409);
       expect((await again.json()).message).toBe('This repository is already registered in an archived group. Restore it instead.');
 

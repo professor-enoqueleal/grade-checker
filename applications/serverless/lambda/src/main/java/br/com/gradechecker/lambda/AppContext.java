@@ -1,6 +1,7 @@
 package br.com.gradechecker.lambda;
 
 import br.com.gradechecker.adapter.outbound.cache.TwoLevelResultCache;
+import br.com.gradechecker.adapter.outbound.dynamodb.DynamoClassroomRepository;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoClient;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoGroupRepository;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoIdentityAliasRepository;
@@ -8,9 +9,11 @@ import br.com.gradechecker.adapter.outbound.dynamodb.DynamoMemberRepository;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoResultCache;
 import br.com.gradechecker.adapter.outbound.dynamodb.DynamoSessionStore;
 import br.com.gradechecker.config.GitHubOAuthConfig;
+import br.com.gradechecker.config.InitialClass;
 import br.com.gradechecker.core.adapter.github.GitHubClient;
 import br.com.gradechecker.core.adapter.github.GitHubOAuthClient;
 import br.com.gradechecker.core.application.ClassGradesQuery;
+import br.com.gradechecker.core.application.ClassroomManagement;
 import br.com.gradechecker.core.application.CommitHistoryQuery;
 import br.com.gradechecker.core.application.ContributionsQuery;
 import br.com.gradechecker.core.application.GroupManagement;
@@ -18,6 +21,7 @@ import br.com.gradechecker.core.application.IdentityLinking;
 import br.com.gradechecker.core.application.Membership;
 import br.com.gradechecker.core.grading.GradingConfig;
 import br.com.gradechecker.core.period.PeriodResolver;
+import br.com.gradechecker.core.port.ClassroomRepository;
 import br.com.gradechecker.core.port.GitHubGateway;
 import br.com.gradechecker.core.port.GroupRepository;
 import br.com.gradechecker.core.port.IdentityAliasRepository;
@@ -32,6 +36,7 @@ import software.amazon.awssdk.services.ssm.SsmClient;
 import software.amazon.awssdk.services.ssm.model.GetParameterRequest;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.function.Supplier;
 
 /**
@@ -43,10 +48,11 @@ public final class AppContext {
 
     private static final Logger logger = LogManager.getLogger(AppContext.class);
 
-    public final PeriodResolver periods;
+    public final ZoneId zone;
     public final GradingConfig grading;
     public final DynamoSessionStore sessions;
     public final GitHubOAuthClient gitHubOAuth;
+    public final ClassroomManagement classes;
     public final GroupManagement groups;
     public final Membership membership;
     public final IdentityLinking identityLinking;
@@ -56,21 +62,24 @@ public final class AppContext {
 
     public AppContext(DynamoClient dynamo, GitHubGateway gitHub, GitHubOAuthClient gitHubOAuth, PeriodResolver periods,
                       GradingConfig grading, Clock clock) {
-        GroupRepository groupRepository = new DynamoGroupRepository(dynamo);
+        // milestones.properties: zone of every class, and name and dates of the first one
+        ClassroomRepository classroomRepository = new DynamoClassroomRepository(dynamo, InitialClass.name(), periods.getMilestones());
+        GroupRepository groupRepository = new DynamoGroupRepository(dynamo, classroomRepository);
         MemberRepository memberRepository = new DynamoMemberRepository(dynamo);
         IdentityAliasRepository aliasRepository = new DynamoIdentityAliasRepository(dynamo);
 
-        this.periods = periods;
+        this.classes = new ClassroomManagement(classroomRepository, periods.getZone(), clock);
+        this.zone = periods.getZone();
         this.grading = grading;
         this.sessions = new DynamoSessionStore(dynamo, clock);
         this.gitHubOAuth = gitHubOAuth;
 
-        this.groups = new GroupManagement(groupRepository, memberRepository, gitHub);
+        this.groups = new GroupManagement(groupRepository, memberRepository, gitHub, classes);
         this.membership = new Membership(groupRepository, memberRepository, aliasRepository, gitHub, grading);
         this.identityLinking = new IdentityLinking(groupRepository, memberRepository, aliasRepository, grading);
-        this.contributions = new ContributionsQuery(groups, memberRepository, aliasRepository, gitHub, periods, grading);
-        this.commitHistory = new CommitHistoryQuery(groups, aliasRepository, gitHub, periods, grading);
-        this.classGrades = new ClassGradesQuery(groups, membership, aliasRepository, gitHub, periods, grading);
+        this.contributions = new ContributionsQuery(groups, memberRepository, aliasRepository, gitHub, classes, grading);
+        this.commitHistory = new CommitHistoryQuery(groups, aliasRepository, gitHub, classes, grading);
+        this.classGrades = new ClassGradesQuery(groups, membership, aliasRepository, gitHub, classes, grading);
     }
 
     /** Production wiring, from the environment of the Lambda. */

@@ -79,19 +79,19 @@ A imagem Docker (`Dockerfile` + `nginx.conf`) é a usada pelo Docker Compose da 
   - `bad` é recusado (401);
   - qualquer outro valor entra como administrador.
 
-Os dados do mock (4 grupos, um deles arquivado, com membros, uma identidade sem conta e uma associação manual) ficam em memória até o servidor reiniciar. Alguns valores simulam erros do backend: um repositório com `does-not-exist` na URL não "existe no GitHub", e um login com `ghost` não "existe" como usuário.
+Os dados do mock (duas turmas, uma delas arquivada, e 5 grupos, um deles arquivado, com membros, uma identidade sem conta e uma associação manual) ficam em memória até o servidor reiniciar. Alguns valores simulam erros do backend: um repositório com `does-not-exist` na URL não "existe no GitHub", e um login com `ghost` não "existe" como usuário.
 
 ## Estrutura
 
 ```
 src/
   api/          contrato (types.ts), cliente HTTP (client.ts) e uma função por endpoint (index.ts)
-  composables/  sessão (/api/me), configuração (/api/config), idioma, tema da tela de login, modal do Bootstrap
+  composables/  sessão (/api/me), configuração do grupo (/api/config?groupId=), idioma, tema da tela de login, modal do Bootstrap
   components/   navbar, breadcrumb, seletor de idioma, filtro de período, gráficos, cards, tabela do dashboard,
-                explicação da nota, modais de grupo, membro e associação de identidade
+                explicação da nota, modais de turma, grupo, membro e associação de identidade
   i18n/         dicionários pt-BR.ts e en.ts, detecção do idioma (locale.ts), tradução dos erros da API
-  views/        login, home, detalhe do grupo, histórico de commits, notas da turma, grupos, membros, 404
-  router/       rotas (mesmas URLs das JSPs), proteção de rotas e título das páginas
+  views/        login, home, detalhe do grupo, histórico de commits, notas da turma, turmas, grupos, membros, 404
+  router/       rotas (mesmas URLs das JSPs, mais /classes), proteção de rotas e título das páginas
   utils/        formatação, colunas de nota, CSV das notas, configuração do Chart.js
 mock/           API simulada para `npm run dev:mock` (plugin do Vite)
 tests/          testes unitários (Vitest)
@@ -103,7 +103,7 @@ tests/          testes unitários (Vitest)
 - **CSRF:** toda chamada envia `X-Requested-With: XMLHttpRequest`. O backend recusa, com 403, as alterações que chegarem sem esse cabeçalho.
 - **401:** qualquer chamada protegida que responder 401 (sessão expirada) leva à tela de login.
 - **Bootstrap JS** é carregado uma única vez (`main.ts`). Carregar duas vezes quebra o menu do celular, como aconteceu nas JSPs.
-- **Formatação no backend:** datas, períodos e a explicação da nota chegam formatados pelo backend, no fuso de `milestones.properties`, como nas JSPs. A SPA só formata notas e porcentagens.
+- **Formatação no backend:** datas, períodos e a explicação da nota chegam formatados pelo backend, no fuso dos marcos, como nas JSPs. A SPA só formata notas e porcentagens.
 - **CSV das notas:** gerado no navegador (`utils/csv.ts`) a partir das notas já carregadas, com o mesmo formato do antigo `/grades.csv` (BOM, `;`, vírgula decimal, CRLF e proteção contra fórmulas). Assim, nenhuma requisição chega perto do limite de 30 s do API Gateway.
 - **Idiomas:** ver a seção abaixo.
 - **Tema:** o seletor Light/Dark/Auto continua só na tela de login, e as outras telas ficam claras, como antes, porque as cores dos gráficos são para fundo claro.
@@ -144,9 +144,9 @@ Todas as rotas ficam sob `/api`, na mesma origem da SPA. Os erros têm sempre o 
 
 | Método e rota | Parâmetros | Resposta |
 |---|---|---|
-| `GET /api/config` | — | `AppConfig`: botões de período, valor padrão do "Until" e números da explicação da nota |
-| `GET /api/groups` | — | `GroupSummary[]`: grupos ativos (home e "Manage groups") |
-| `GET /api/groups/{id}` | — | `GroupDetail`: grupo, membros, cards e alunos para associação (só administradores); `404` se não existir ou estiver arquivado |
+| `GET /api/config` | `groupId` | `AppConfig` com os marcos da turma do grupo (sem `groupId`, da turma padrão: a ativa mais nova ou, sem nenhuma ativa, a arquivada mais nova): botões de período, valor padrão do "Until" e números da explicação da nota |
+| `GET /api/groups` | — | `GroupSummary[]`: grupos ativos, com `classId` e `className` (home e "Manage groups"). Um grupo de turma arquivada não é ativo |
+| `GET /api/groups/{id}` | — | `GroupDetail`: grupo, membros, cards e alunos para associação (só administradores); `404` se não existir ou se o grupo ou a turma estiver arquivado |
 | `GET /api/groups/{id}/contributions` | `period` (`m1`, `m2`, `m3`, `all`, `custom`), `since`, `until` | `ContributionsReport`; `400 invalid_period`; erros do GitHub com o status e a mensagem deles |
 | `GET /api/groups/{id}/commits` | `author`, `period`, `since`, `until` | `CommitHistory`; um período inválido volta para All com `periodWarning` |
 
@@ -154,17 +154,21 @@ Todas as rotas ficam sob `/api`, na mesma origem da SPA. Os erros têm sempre o 
 
 | Método e rota | Corpo / parâmetros | Resposta |
 |---|---|---|
+| `GET /api/classes` | — | `{ classes: Classroom[] }`: ativas e arquivadas, da mais nova para a mais antiga |
+| `POST /api/classes` | `{ name, milestones: [{ number, start, end }] }` (datas `yyyy-MM-dd`; as duas ou nenhuma) | `Classroom`; `400` nome vazio, data inválida ou marcos sobrepostos; `409` nome já usado |
+| `PUT /api/classes/{id}` | o mesmo corpo | `Classroom`; mesmos erros; `404` se não existir ou estiver arquivada |
+| `POST /api/classes/{id}/archive` e `/restore` | — | `Classroom`; `404` se não existir ou já estiver nesse estado |
 | `GET /api/groups/archived` | — | `{ groups: ArchivedGroup[] }` |
-| `POST /api/groups` | `{ name, repositoryUrl }` | `GroupSummary`; `400` URL inválida ou repositório inacessível; `409` repositório já cadastrado (ativo ou arquivado) |
-| `PUT /api/groups/{id}` | `{ name, repositoryUrl }` | `GroupSummary`; mesmos erros; `404` |
-| `POST /api/groups/{id}/archive` e `/restore` | — | `GroupSummary`; `404` se não existir ou já estiver nesse estado |
+| `POST /api/groups` | `{ name, repositoryUrl, classId }` | `GroupSummary`; `400` sem turma, URL inválida ou repositório inacessível; `404` turma inexistente ou arquivada; `409` repositório já cadastrado (ativo ou arquivado) |
+| `PUT /api/groups/{id}` | `{ name, repositoryUrl, classId }` | `GroupSummary`; mesmos erros; `404` |
+| `POST /api/groups/{id}/archive` e `/restore` | — | `GroupSummary`; `404` se não existir ou já estiver nesse estado; `409` ao restaurar um grupo de turma arquivada |
 | `GET /api/groups/{id}/members` | — | `{ group: { id, name }, members: Member[] }` |
 | `POST /api/groups/{id}/members` | `{ login, name, manual }` | `Member`; `400` login inválido ou inexistente; `409` já é membro |
 | `PUT /api/groups/{id}/members/{login}` | `{ login, name }` (novo login e nome) | `Member`; as associações manuais seguem o novo login; `404`, `409` |
 | `DELETE /api/groups/{id}/members/{login}` | — | `200`; `409 has_aliases` se houver identidades associadas ao aluno |
 | `POST /api/groups/{id}/aliases` | `{ identityKey, login }` | `200`; `400` identidade inválida ou login que não é aluno do grupo |
 | `DELETE /api/groups/{id}/aliases` | `identityKey` (query) | `200`; `404` se não estiver associada |
-| `GET /api/grades` | — | `{ groups: [{ id, name, students }] }` (ativos, por nome) |
-| `GET /api/grades/{groupId}` | — | `GroupGrades`: M1, M2, M3 e total de cada aluno, marcos em andamento e commits não contados |
+| `GET /api/grades` | `classId` (sem ele, a turma padrão) | `{ class: { id, name, archived }, groups: [{ id, name, students }] }` (grupos da turma, por nome), também de turma arquivada |
+| `GET /api/grades/{groupId}` | — (também de grupo de turma arquivada) | `GroupGrades`: M1, M2, M3 e total de cada aluno, marcos em andamento e commits não contados |
 
 As mensagens de erro são as mesmas da versão Jetty (por exemplo, "Only administrators can manage groups.", "This repository is already registered.").

@@ -14,6 +14,7 @@ import br.com.gradechecker.core.history.RepositoryHistory;
 import br.com.gradechecker.core.period.PeriodResolver;
 import br.com.gradechecker.core.period.PeriodResolver.ResolvedPeriod;
 import br.com.gradechecker.core.port.GitHubGateway;
+import br.com.gradechecker.core.port.GroupPeriods;
 import br.com.gradechecker.core.port.IdentityAliasRepository;
 import br.com.gradechecker.core.port.MemberRepository;
 
@@ -127,8 +128,10 @@ public class ContributionsQuery {
         private final boolean truncated;
         private final Grading grading;
         private final List<Row> rows;
+        private final PeriodResolver periods;
 
-        Report(ResolvedPeriod period, String periodText, int totalCommits, boolean truncated, Grading grading, List<Row> rows) {
+        Report(PeriodResolver periods, ResolvedPeriod period, String periodText, int totalCommits, boolean truncated, Grading grading, List<Row> rows) {
+            this.periods = periods;
             this.period = period;
             this.periodText = periodText;
             this.totalCommits = totalCommits;
@@ -137,6 +140,8 @@ public class ContributionsQuery {
             this.rows = rows;
         }
 
+        /** Periods of the group, to format the dates of the report. */
+        public PeriodResolver getPeriods() { return periods; }
         public ResolvedPeriod getPeriod() { return period; }
         public String getPeriodText() { return periodText; }
         public int getTotalCommits() { return totalCommits; }
@@ -150,21 +155,24 @@ public class ContributionsQuery {
     private final MemberRepository members;
     private final IdentityAliasRepository aliases;
     private final GitHubGateway gitHub;
-    private final PeriodResolver periods;
+    private final GroupPeriods groupPeriods;
     private final GradingConfig grading;
-    private final ContributionAnalyzer analyzer;
     private final MilestoneGrades milestoneGrades;
 
     public ContributionsQuery(GroupManagement groups, MemberRepository members, IdentityAliasRepository aliases,
                               GitHubGateway gitHub, PeriodResolver periods, GradingConfig grading) {
+        this(groups, members, aliases, gitHub, GroupPeriods.always(periods), grading);
+    }
+
+    public ContributionsQuery(GroupManagement groups, MemberRepository members, IdentityAliasRepository aliases,
+                              GitHubGateway gitHub, GroupPeriods groupPeriods, GradingConfig grading) {
         this.groups = groups;
         this.members = members;
         this.aliases = aliases;
         this.gitHub = gitHub;
-        this.periods = periods;
+        this.groupPeriods = groupPeriods;
         this.grading = grading;
-        this.analyzer = new ContributionAnalyzer(grading, periods.getZone());
-        this.milestoneGrades = new MilestoneGrades(gitHub, aliases, periods, grading);
+        this.milestoneGrades = new MilestoneGrades(gitHub, aliases, grading);
     }
 
     /**
@@ -173,21 +181,22 @@ public class ContributionsQuery {
      */
     public Report report(long groupId, String period, String since, String until, String accessToken) {
         Group group = groups.activeGroup(groupId);
+        PeriodResolver periods = groupPeriods.of(group);
         ResolvedPeriod resolved = periods.resolve(period, since, until);
         if (resolved.getError() != null) throw DomainException.invalid("invalid_period", resolved.getError());
 
         RepositoryHistory history = gitHub.getHistory(new HistoryRequest(group.getOwner(), group.getRepository(),
                 resolved.getSinceIso(), resolved.getUntilIso(), accessToken));
-        ContributionsReport report = analyzer.report(history, aliases.findByGroupId(groupId));
+        ContributionsReport report = new ContributionAnalyzer(grading, periods.getZone()).report(history, aliases.findByGroupId(groupId));
 
         List<Row> rows = new ArrayList<>();
         for (ContributorStats s : report.getStats()) rows.add(Row.of(s));
-        Grading gradingInfo = addGrades(resolved, group, accessToken, report, rows, members.findLoginsByGroupId(groupId));
+        Grading gradingInfo = addGrades(periods, resolved, group, accessToken, report, rows, members.findLoginsByGroupId(groupId));
 
-        return new Report(resolved, periods.describe(resolved), report.getTotalCommits(), report.isTruncated(), gradingInfo, rows);
+        return new Report(periods, resolved, periods.describe(resolved), report.getTotalCommits(), report.isTruncated(), gradingInfo, rows);
     }
 
-    private Grading addGrades(ResolvedPeriod period, Group group, String accessToken, ContributionsReport report,
+    private Grading addGrades(PeriodResolver periods, ResolvedPeriod period, Group group, String accessToken, ContributionsReport report,
                               List<Row> rows, List<String> memberLogins) {
         if (PeriodResolver.CUSTOM.equals(period.getKey())) return null;
 
@@ -208,7 +217,7 @@ public class ContributionsQuery {
         }
 
         // all: grades of every milestone already started and their sum (same service as the class grades)
-        MilestoneGrades.GroupGrades grades = milestoneGrades.grades(group, memberLogins, accessToken);
+        MilestoneGrades.GroupGrades grades = milestoneGrades.grades(periods, group, memberLogins, accessToken);
         List<String> logins = new ArrayList<>();
         for (MilestoneGrades.StudentGrades g : grades.getStudents()) logins.add(g.getLogin());
         addMissingStudents(rows, logins);

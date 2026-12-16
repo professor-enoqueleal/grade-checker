@@ -1,6 +1,7 @@
 import { test as setup, expect, Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
+import { currentClassId } from '../support/classes';
 import { ajax, authFile, dataFile, excludedLogins, githubToken, testGroups } from '../support/env';
 
 /** Signs in with a personal access token once and stores the session (cookie) for the authenticated tests. */
@@ -36,7 +37,7 @@ async function findGroup(page: Page, name: string): Promise<string | undefined> 
  * archived. Without administrator nothing can be created: the groups must exist (the seed creates them).
  */
 async function ensureGroup(page: Page, g: { name: string; url: string }) {
-  const created = await page.request.post('/api/groups', { data: { name: g.name, repositoryUrl: g.url }, headers: ajax });
+  const created = await page.request.post('/api/groups', { data: { name: g.name, repositoryUrl: g.url, classId: await currentClassId(page) }, headers: ajax });
   if (created.ok() || created.status() !== 409) {
     expect(created.ok(), `create group ${g.name}: ${created.status()}`).toBeTruthy();
     return;

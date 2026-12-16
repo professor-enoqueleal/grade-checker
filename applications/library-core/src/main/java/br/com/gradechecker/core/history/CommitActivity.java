@@ -149,7 +149,7 @@ public final class CommitActivity {
 
     private static String milestoneOf(LocalDate date, Milestones milestones) {
         for (Milestones.Milestone m : milestones.getAll()) {
-            if (!date.isBefore(m.getStartDate()) && !date.isAfter(m.getEndDate())) return m.getKey();
+            if (m.isConfigured() && !date.isBefore(m.getStartDate()) && !date.isAfter(m.getEndDate())) return m.getKey();
         }
         return OUTSIDE;
     }
